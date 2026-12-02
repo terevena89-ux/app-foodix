@@ -1,5 +1,15 @@
 # Foodix — journal des nouveautés
 
+## 1.3.1 — 2026-12-02
+Écran Menu refait.
+- Ma liste en premier, en haut ; « Vider » (avec confirmation, puis Annuler quelques secondes).
+- Un seul bouton « Ajouter » (collé au-dessus des onglets) : pop-up au centre avec plats, personnes et tags Végé / Rapide / Lunchbox / Invités (en couleur, sur une ligne), puis Menu / 1 plat / Chercher.
+- Les plats tirés s'affichent dans le pop-up : ↻ pour en re-tirer un, « Re-tirer » pour tous ceux pas encore ajoutés, « + Liste » pour l'ajouter (devient « Ajouté »). Ce qui n'est pas ajouté est oublié à la fermeture.
+
+## 1.3.0 — 2026-12-02
+Foodix à deux.
+- Un 2e compte Google (autorisé dans les règles Firebase) ouvre les mêmes données : recettes, menu, courses, Notes. Synchro en direct, la dernière modification gagne.
+
 ## 1.2.4 — 2026-11-27
 Icônes Foodix manquantes.
 - Ingrédients : 28 nouveaux dessins (banane, fraise, cerise, raisin, agrume, poire, ananas, pastèque, kiwi, brocoli, asperge, maïs, radis, artichaut, bacon, calamar, moule, croissant, biscuit, paquet, chocolat, tasse, canette, cube, glace, pizza, frites, pâte à dérouler), aussi au choix à la main. Environ 190 ingrédients qui tombaient sur le sachet ont maintenant leur icône (dessins réutilisés ou recolorés).

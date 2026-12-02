@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.2.4";
+const VERSION = "1.3.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -78,6 +78,10 @@ const S = {
 //   users/{mon uid}/app-foodix/donnees/menus/{id}       -> une liste de courses par document (en cours + précédente)
 // Un document par recette : deux appareils qui modifient deux recettes différentes
 // ne se gênent pas. Si les deux modifient la même : la dernière modification gagne.
+
+// Foodix partagé à deux : les deux comptes ouvrent le même coffre (celui du propriétaire).
+// Pas un secret : la protection, ce sont les règles Firestore (2e adresse autorisée sur app-foodix seulement).
+const COFFRE = "";
 
 let db = null, auth = null, uid = null, arrets = [];
 const collRecettes = () => collection(db, "users", uid, NOM_APPLI, "donnees", "recettes");
@@ -335,7 +339,7 @@ async function demarrerFirebase() {
   onAuthStateChanged(auth, user => {
     arrets.forEach(f => f()); arrets = [];
     if (!user) { uid = null; S.pret = false; renderConnexion(); return; }
-    uid = user.uid;
+    uid = COFFRE || user.uid;
     S.compte = user.email || user.displayName || "";
     ecouter();
   });
@@ -487,7 +491,7 @@ function render() {
   if (estPC()) { renderCote(); renderRecettes(); renderPanneau(); majCadre(); return; }
   const m = menuEnCours();
   const titres = {
-    menu: ["Menu", nbPropo() ? nbPropo() + " proposition" + (nbPropo() > 1 ? "s" : "") : ""],
+    menu: ["Menu", ""],
     courses: ["Liste de courses", m ? "du " + new Date(m.cree).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : ""],
     recettes: ["Recettes", S.recettes.length ? S.recettes.length + " recette" + (S.recettes.length > 1 ? "s" : "") : ""]
   };
@@ -499,6 +503,7 @@ function render() {
   if (S.onglet === "recettes") renderRecettes();
   else if (S.onglet === "menu") renderMenu();
   else renderCourses();
+  majBoutonAjout();
 }
 
 // La pastille claire sous l'onglet choisi glisse d'un onglet à l'autre
@@ -569,8 +574,8 @@ function renderCote() {
 
 function renderPanneau() {
   if (!estPC()) return;
-  const m = menuEnCours(), n = nbPropo();
-  const sous = S.ponglet === "menu" ? (n ? n + " proposition" + (n > 1 ? "s" : "") : "")
+  const m = menuEnCours();
+  const sous = S.ponglet === "menu" ? ""
     : (m ? "du " + new Date(m.cree).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "");
   $("#p-tete").innerHTML = `<span class="seg">${[["courses", "Liste"], ["menu", "Menu"]].map(([k, t]) =>
     `<button class="${S.ponglet === k ? "on" : ""}" data-ponglet="${k}">${t}</button>`).join("")}</span>
@@ -812,7 +817,7 @@ function demanderBases(plats, ensuite, avecChoix = false) {
   if (avecChoix) plats.forEach((x, n) => [x.id, ...accompsDe(x)].forEach(id => lignesAuChoix(recette(id)).forEach(t => qc.push({ n, plat: recette(id).nom, t }))));
   if (!q.length && !qc.length) return ensuite();
   const md = $("#modal");
-  ["recette", "form", "rep", "src", "choix", "archive"].forEach(k => delete md.dataset[k]);
+  ["recette", "form", "rep", "src", "choix", "archive", "aj"].forEach(k => delete md.dataset[k]);
   md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Bases">
     <div class="fi-hd"><div class="txt"><h2>${qc.length ? "Avant la liste de courses" : "Je la fais ou je l'achète ?"}</h2><div class="sub">Pour la liste de courses</div></div>
       <button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
@@ -838,9 +843,9 @@ function demanderBases(plats, ensuite, avecChoix = false) {
 function changerNombre(d) {
   const n = Math.min(14, Math.max(1, S.prefs.nb + d));
   S.prefs.nb = n; sauverPrefs();
-  if (S.propo.repas.length) {
+  if (S.aj && S.aj.mode === "menu" && S.propo.repas.length) {   // pop-up Ajouter : un plat tiré en plus / le dernier pas encore ajouté retiré
     if (d > 0) { const r = tirerPlat(); if (r) S.propo.repas.push(nouveauRepas(r)); else toast("Plus d'autre plat disponible"); }
-    if (d < 0 && S.propo.repas.length > 1) S.propo.repas.pop();
+    if (d < 0) { const k = S.propo.repas.findLastIndex(x => !platDansListe(x.id)); if (k >= 0 && S.propo.repas.length > 1) S.propo.repas.splice(k, 1); }
     sauverPropo();
   }
   render();
@@ -852,39 +857,134 @@ function changerPersonnes(d) {
   render();
 }
 
+// Une ligne de plat : image, nom, accompagnements, étoile / végé
+const infosRepas = (r, x) => { const s = accompsDe(x).map(recette).filter(Boolean).map(a => a.nom).join(", ");
+  return `${dishImg(r, 30)}<span class="txt"><span class="nm">${esc(r.nom)}</span>${s ? `<span class="side">+ ${esc(s)}</span>` : ""}</span>
+        <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}</span>`; };
+
+// Écran Menu (1.3.1) : la liste d'abord, « Vider », puis un seul bouton « Ajouter » (pop-up : Menu / 1 plat / Chercher)
 function renderMenu() {
-  const m = menuEnCours(), p = S.prefs, pr = S.propo.repas;
-  const pastille = (k, ic, txt) => `<button class="chip ${p[k] ? "on" : ""}" data-pref="${k}">${icone(ic)}${txt}</button>`;
-  const haut = `<div class="ctl">
-      <span class="pas"><span class="l">${icone("utensils")}</span><button data-act="nb" data-v="-1" aria-label="Moins de plats">−</button><b class="num">${p.nb}</b><button data-act="nb" data-v="1" aria-label="Plus de plats">+</button></span>
-      <span class="pas"><span class="l">${icone("users")}</span><button data-act="pers" data-v="-1" aria-label="Moins de personnes">−</button><b class="num">${p.pers}</b><button data-act="pers" data-v="1" aria-label="Plus de personnes">+</button></span>
-      <span class="spacer"></span><button class="btn pri" data-act="nouveau-menu">${icone("shuffle")}Nouveau menu</button></div>
-    <div class="defile">${pastille("vege", "leaf", "Végé")}${pastille("rapide", "clock", "Rapide")}${pastille("avance", "box", "Lunchbox")}${pastille("invites", "glass", "Invités")}</div>`;
+  const m = menuEnCours();
   if (!S.recettes.length) { zl().innerHTML = `<div class="vide">Pas encore de recettes pour tirer un menu.<div class="vide-act"><button class="btn pri" data-act="aller-recettes">${icone("book")}Aller aux recettes</button></div></div>`; return; }
-  const infos = (r, s) => `${dishImg(r, 30)}<span class="txt"><span class="nm">${esc(r.nom)}</span>${s ? `<span class="side">+ ${esc(s)}</span>` : ""}</span>
-        <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}</span>`;
-  const propos = pr.map((x, i) => {
-    const r = recette(x.id), s = accompsDe(x).map(recette).filter(Boolean).map(a => a.nom).join(", ");
-    if (!r) return "";
-    const fam = familleDe(r).filter(v => !S.prefs.vege || v.vege);
-    const vars = fam.length > 1 ? `<span class="vars">${fam.map(v => `<button class="chip ${v.id === r.id ? "on" : ""}" data-var-propo="${i}" data-v="${esc(v.id)}">${esc(v.variante || v.nom)}</button>`).join("")}</span>` : "";
-    return `<div class="rp propo ${vars ? "a-vars" : ""}" style="--i:${i}"><button class="rp-btn" data-repas="${i}" data-src="p">${infos(r, s)}</button>${vars}
-      <button class="accepte" data-act="accepter" data-i="${i}" aria-label="Ajouter ${esc(r.nom)} à la liste">${icone("plus")}Liste</button></div>`;
-  }).join("");
   const dansListe = ((m && m.repas) || []).map((x, i) => {
-    const r = recette(x.id), s = accompsDe(x).map(recette).filter(Boolean).map(a => a.nom).join(", ");
+    const r = recette(x.id);
     if (!r) return "";
     return `<div class="rp ${x.fait ? "fait" : ""}">
       <button class="cb" data-act="fait" data-i="${i}" aria-label="${x.fait ? "Pas encore cuisiné" : "Cuisiné"}">${x.fait ? icone("check") : ""}</button>
-      <button class="rp-btn" data-repas="${i}" data-src="l">${infos(r, s)}<span class="chev">${icone("right")}</span></button></div>`;
+      <button class="rp-btn" data-repas="${i}" data-src="l">${infosRepas(r, x)}<span class="chev">${icone("right")}</span></button></div>`;
   }).join("");
-  const cascade = S.cascade; S.cascade = false;  // la cascade ne se joue qu'une fois, juste après « Nouveau menu »
-  zl().innerHTML = haut
-    + `<div class="sec-t"><h3>Propositions</h3>${pr.length > 1 ? `<button class="lien-btn" data-act="accepter-tout">${icone("check")}Tout ajouter</button>` : ""}</div>`
-    + (propos ? `<div class="repas ${cascade ? "cascade" : ""}">${propos}</div>` : `<div class="vide petit">Touche « Nouveau menu » pour des idées de plats.</div>`)
-    + `<button class="btn ajout" data-act="choisir-plat">${icone("search")}Choisir un plat moi-même</button>`
-    + `<div class="sec-t"><h3>Dans ma liste</h3>${dansListe ? `<span class="sub">Coche ce qui est cuisiné</span>` : ""}</div>`
-    + (dansListe ? `<div class="repas">${dansListe}</div>` : `<div class="vide petit">Aucun plat dans la liste de courses.</div>`);
+  zl().innerHTML = `<div class="sec-t"><h3>Ma liste</h3>${dansListe ? `<button class="lien-btn vider" data-act="vider-liste">${icone("trash")}Vider</button>` : ""}</div>`
+    + (dansListe ? `<div class="repas">${dansListe}</div>` : `<div class="vide petit">Aucun plat dans la liste.</div>`)
+    + (estPC() ? `<div class="aj-bas"><button class="btn pri" data-act="ajout">${icone("plus")}Ajouter</button></div>` : `<div class="aj-place"></div>`);
+  if (S.aj && $("#modal").dataset.aj) majAjout();
+}
+
+// Téléphone : « Ajouter » vit hors de #main (son will-change: transform casserait position: fixed)
+function majBoutonAjout() {
+  let b = $("#aj-flot");
+  if (estPC() || S.onglet !== "menu" || !S.recettes.length) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("button"); b.id = "aj-flot"; b.className = "btn pri"; b.dataset.act = "ajout"; b.innerHTML = icone("plus") + "Ajouter"; document.body.appendChild(b); }
+}
+
+// « Vider » : petite question d'abord, puis « Annuler » quelques secondes
+function demanderVider() {
+  const m = menuEnCours(), n = m ? m.repas.length : 0; if (!n) return;
+  $("#modal").innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche petite" role="alertdialog" aria-label="Vider la liste">
+    <h2 class="titre-r">Vider la liste ?</h2><div class="sub">${n} plat${n > 1 ? "s seront retirés" : " sera retiré"}.</div>
+    <div class="pied2"><button class="btn" data-act="fermer">Annuler</button><button class="btn rouge" data-act="vider-ok">Vider</button></div></div></div>`;
+}
+function viderListe() {
+  const m = menuEnCours(); if (!m) return fermer();
+  const avant = m.repas; m.repas = [];
+  vibrer("retire"); ecrireMenu(m); fermer(); render();
+  toast("Liste vidée", () => { const mm = actuel(m); mm.repas = [...avant, ...mm.repas]; ecrireMenu(mm); render(); });
+}
+
+// Pop-up « Ajouter » : réglages du tirage, puis Menu (N plats) / 1 plat / Chercher.
+// Les tirages vivent dans S.propo.repas et sont oubliés à la fermeture (finAjout).
+// Un tirage déjà passé dans la liste reste affiché « Ajouté » (tirerPlat ne propose jamais un plat déjà dans la liste).
+const platDansListe = id => ((menuEnCours() || {}).repas || []).some(y => y.id === id);
+function ouvrirAjout() {
+  if (S.propo.repas.length) { S.propo.repas = []; sauverPropo(); }
+  S.aj = { mode: null, q: "" };
+  majAjout(true);
+}
+function majAjout(premier) {
+  const a = S.aj, p = S.prefs, md = $("#modal"); if (!a) return;
+  const ancien = md.dataset.aj && $("#aj-res"), defil = ancien ? ancien.scrollTop : 0;
+  const fixe = premier ? "" : ' style="animation:none"';   // redessin : pas de nouvelle animation d'ouverture
+  const tag = (k, ic, txt, c) => `<button class="tag-p ${c} ${p[k] ? "on" : ""}" data-pref="${k}" aria-pressed="${!!p[k]}">${icone(ic)}${txt}</button>`;
+  const bouton = (mode, ic, txt) => `<button class="btn ${a.mode === mode ? "sel" : ""}" data-act="aj-mode" data-v="${mode}">${icone(ic)}${txt}</button>`;
+  ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc"].forEach(k => delete md.dataset[k]);
+  md.dataset.aj = "1";
+  md.innerHTML = `<div class="voile centre"${fixe} data-act="fermer-fond"><div class="fiche aj"${fixe} role="dialog" aria-label="Ajouter">
+    <div class="fi-hd"><h2 class="titre-r" style="flex:1">Ajouter</h2><button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
+    <div class="aj-pas"><span class="pas"><span class="l">${icone("utensils")}</span><button data-act="nb" data-v="-1" aria-label="Moins de plats">−</button><b class="num">${p.nb}</b><button data-act="nb" data-v="1" aria-label="Plus de plats">+</button></span>
+      <span class="pas"><span class="l">${icone("users")}</span><button data-act="pers" data-v="-1" aria-label="Moins de personnes">−</button><b class="num">${p.pers}</b><button data-act="pers" data-v="1" aria-label="Plus de personnes">+</button></span></div>
+    <div class="aj-tags">${tag("vege", "leaf", "Végé", "t-vege")}${tag("rapide", "clock", "Rapide", "t-rap")}${tag("avance", "box", "Lunchbox", "t-lun")}${tag("invites", "glass", "Invités", "t-inv")}</div>
+    <div class="aj-3">${bouton("menu", "shuffle", a.mode === "menu" ? "Re-tirer" : "Menu")}${bouton("un", "refresh", "1 plat")}${bouton("cherche", "search", "Chercher")}</div>
+    ${a.mode === "cherche" ? `<label class="cherche">${icone("search")}<input id="q-aj" type="search" placeholder="Chercher…" autocomplete="off" value="${esc(a.q)}"></label>` : ""}
+    ${a.mode ? `<div class="aj-res" id="aj-res"></div><div class="pied2"><button class="btn pri" data-act="fermer">Terminé</button></div>` : ""}
+  </div></div>`;
+  majAjoutRes();
+  if ($("#aj-res")) $("#aj-res").scrollTop = defil;
+}
+const btnOk = () => `<span class="accepte ok">${icone("check")}Ajouté</span>`;
+function majAjoutRes() {
+  const a = S.aj, el = $("#aj-res"); if (!a || !el) return;
+  if (a.mode === "cherche") {
+    const q = norm(a.q);
+    const l = S.recettes.filter(r => estPlat(r) && (!q || norm(r.nom + " " + (r.ingredients || []).join(" ")).includes(q))).sort(parNom);
+    el.innerHTML = l.map(r => `<div class="rp"><span class="rp-btn">${infosRepas(r, {})}</span>
+      ${platDansListe(r.id) ? btnOk() : `<button class="accepte" data-act="aj-plat" data-id="${esc(r.id)}" aria-label="Ajouter ${esc(r.nom)} à la liste">${icone("plus")}Liste</button>`}</div>`).join("") || `<div class="vide petit">Aucun plat.</div>`;
+    return;
+  }
+  const cascade = S.cascade; S.cascade = false;
+  el.innerHTML = `<div class="repas ${cascade ? "cascade" : ""}">${S.propo.repas.map((x, i) => {
+    const r = recette(x.id); if (!r) return "";
+    const ok = platDansListe(x.id);
+    const fam = ok ? [] : familleDe(r).filter(v => !S.prefs.vege || v.vege);
+    const vars = fam.length > 1 ? `<span class="vars">${fam.map(v => `<button class="chip ${v.id === r.id ? "on" : ""}" data-var-propo="${i}" data-v="${esc(v.id)}">${esc(v.variante || v.nom)}</button>`).join("")}</span>` : "";
+    return `<div class="rp propo ${vars ? "a-vars" : ""}" style="--i:${i}"><span class="rp-btn">${infosRepas(r, x)}</span>${vars}
+      ${ok ? btnOk() : `<button class="ib nu" data-act="aj-retirer" data-i="${i}" aria-label="Tirer un autre plat">${icone("refresh")}</button>
+      <button class="accepte" data-act="aj-plus" data-i="${i}" aria-label="Ajouter ${esc(r.nom)} à la liste">${icone("plus")}Liste</button>`}</div>`;
+  }).join("")}</div>` + (S.propo.repas.length ? "" : `<div class="vide petit">Aucun plat ne correspond.</div>`);
+}
+// Menu / 1 plat / Chercher. « Re-tirer » (Menu déjà tiré) garde ceux déjà ajoutés et retire les autres.
+function modeAjout(mode) {
+  const a = S.aj; if (!a) return;
+  if (mode === "cherche") { a.mode = mode; majAjout(); const q = $("#q-aj"); if (q) q.focus(); return; }
+  const garder = a.mode === "menu" && mode === "menu" ? S.propo.repas.filter(x => platDansListe(x.id)) : [];
+  const vus = S.propo.repas.map(x => x.id);   // pas deux fois de suite le même plat (si possible)
+  S.propo.repas = garder;
+  const n = mode === "un" ? 1 : Math.max(0, S.prefs.nb - garder.length);
+  for (let i = 0; i < n; i++) {
+    const r = tirerPlat([...platsPris(), ...vus]) || tirerPlat(); if (!r) break;
+    S.propo.repas.push(nouveauRepas(r));
+  }
+  a.mode = mode; vibrer("tirage"); S.cascade = true;
+  sauverPropo(); majAjout();
+}
+function retirerAjout(i) {
+  if (!S.propo.repas[i]) return;
+  const r = tirerPlat();
+  if (!r) return toast("Plus d'autre plat disponible");
+  S.propo.repas[i] = nouveauRepas(r); vibrer("pas");
+  sauverPropo(); majAjout();
+}
+// Un plat passe dans la liste (bases et choix demandés d'abord ; le pop-up revient ensuite, voir finAjout)
+function ajouterAuMenu(x, choixFait) {
+  if (!choixFait) return demanderBases([x], () => ajouterAuMenu(x, true), true);
+  const m = listeEnCours(), r = repasListe(x);
+  m.repas.push(r);
+  vibrer("ajout"); ecrireMenu(m); render(); majAjout();
+  toast("Ajouté à la liste", () => { ecrireMenu(enleverRepas(m, [r])); render(); majAjout(); });
+}
+// Fermeture : le pop-up Ajouter oublie ses tirages ; une fenêtre ouverte par-dessus (bases) y revient (true)
+function finAjout() {
+  const md = $("#modal");
+  if (md.dataset.aj) { delete md.dataset.aj; S.aj = null; if (S.propo.repas.length) { S.propo.repas = []; sauverPropo(); } return false; }
+  return !!S.aj;
 }
 
 function cocherFait(i) {
@@ -2018,9 +2118,11 @@ function basculerFavori() {
 }
 
 function fermer() {
+  const retourAjout = finAjout();
   $("#modal").innerHTML = "";
   ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc"].forEach(k => delete $("#modal").dataset[k]);
   finFicheIng();
+  if (retourAjout) majAjout(true);
 }
 // Fiche ingrédient refermée : la liste dessous reprend ses changements (panier, nom, icône…)
 function finFicheIng() {
@@ -3069,7 +3171,8 @@ function changerOnglet(tab, depuisX = 0) {
 // Fermer une fenêtre en douceur : elle redescend, le fond s'éclaircit (si rien d'autre ne s'est ouvert entre-temps)
 function fermerDoux() {
   const fiche = $("#modal .fiche"), voile = $("#modal .voile");
-  if (!fiche || !animOK() || $("#modal").dataset.form || $("#modal").classList.contains("lateral")) return fermer();
+  if (!fiche || !animOK() || $("#modal").dataset.form || $("#modal").classList.contains("lateral") || (S.aj && !$("#modal").dataset.aj)) return fermer();
+  finAjout();
   const contenu = $("#modal").firstElementChild;
   ["recette", "form", "rep", "src", "choix", "archive"].forEach(k => delete $("#modal").dataset[k]);
   finFicheIng();
@@ -3417,6 +3520,13 @@ document.addEventListener("click", e => {
   if (!el) return;
   switch (el.dataset.act) {
     case "nouveau-menu": nouveauMenu(); break;
+    case "ajout": ouvrirAjout(); break;
+    case "aj-mode": modeAjout(el.dataset.v); break;
+    case "aj-retirer": retirerAjout(+el.dataset.i); break;
+    case "aj-plus": { const x = S.propo.repas[+el.dataset.i]; if (x) ajouterAuMenu(x); break; }
+    case "aj-plat": { const r = recette(el.dataset.id); if (r) ajouterAuMenu(nouveauRepas(r)); break; }
+    case "vider-liste": demanderVider(); break;
+    case "vider-ok": viderListe(); break;
     case "bases-ok": if ($("#modal").suite) $("#modal").suite(); break;
     case "accepter": accepter(+el.dataset.i); break;
     case "accepter-tout": accepterTout(); break;
@@ -3539,6 +3649,7 @@ document.addEventListener("focusin", e => { if (e.target.id === "ajout-art") maj
 document.addEventListener("input", e => {
   if (e.target.id === "q") { S.f.q = e.target.value; majListe(); }
   if (e.target.id === "q-choix") majChoix();
+  if (e.target.id === "q-aj" && S.aj) { S.aj.q = e.target.value; majAjoutRes(); }
   if (e.target.id === "ajout-art") majSuggArt();
   if (e.target.id === "q-bq") majBanque();
   if (e.target.id === "tex-q") { texQ = e.target.value; $("#tex-grille").innerHTML = grilleTex(); }

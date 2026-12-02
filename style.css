@@ -387,6 +387,42 @@ button.dr:active, .dr-l:active, .dr-b:active { background: var(--creux); }
 .accepte { flex-shrink: 0; height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-doux); color: var(--accent); font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
 .accepte .ic { width: 16px; height: 16px; stroke-width: 2.4; }
 .accepte:active { background: var(--accent); color: var(--accent-encre); }
+.accepte.ok { background: var(--accent); color: var(--accent-encre); }
+
+/* Écran Menu 1.3.1 : liste d'abord, « Ajouter » collé au-dessus des onglets */
+.lien-btn.vider { color: var(--danger); font-size: 13px; }
+/* Téléphone : bouton fixe au-dessus des onglets ; .aj-place garde sa place pour que la fin de la liste ne passe pas dessous */
+.aj-place { height: 56px; }
+#aj-flot { position: fixed; z-index: 3; left: 16px; right: 16px; max-width: 608px; margin: 0 auto; bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  height: 46px; font-size: 15px; box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
+.aj-bas { position: sticky; bottom: 10px; margin-top: 14px; }
+.aj-bas .btn { width: 100%; height: 44px; }
+/* Pop-ups au centre (Ajouter, Vider) */
+.voile.centre { align-items: center; padding: 12px; }
+.voile.centre .fiche { border-radius: 18px; padding-bottom: 16px; }
+.fiche.petite { max-width: 320px; }
+.fiche.petite .sub { color: var(--discret); font-size: 13px; margin-top: -6px; }
+.btn.rouge { background: var(--danger); border-color: var(--danger); color: var(--carte); }
+.fiche.aj { gap: 8px; max-height: calc(100dvh - 24px); overflow: hidden; }
+.aj-pas { display: flex; gap: 6px; }
+.aj-tags { display: flex; gap: 4px; }
+.tag-p { --c: var(--accent); flex: 1 1 auto; min-width: 0; height: 32px; border-radius: 999px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: none; color: var(--c);
+  font-size: 12.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; }
+.tag-p .ic { width: 13px; height: 13px; stroke-width: 2.2; }
+.tag-p.on { background: var(--c); border-color: var(--c); color: var(--carte); }
+.tag-p.t-rap { --c: var(--bleu); } .tag-p.t-lun { --c: var(--prune); } .tag-p.t-inv { --c: var(--rose); }
+.aj-3 { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; }
+.aj-3 .btn { height: 42px; padding: 0 6px; font-size: 13.5px; gap: 5px; }
+.aj-3 .btn.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-encre); }
+.fiche.aj .cherche { margin: 0; }
+.aj-res { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 0 1 auto; border-top: 1px solid var(--trait); }
+.aj-res .rp-btn { cursor: default; }
+.aj-res { overflow-x: hidden; }
+.aj-res .rp { gap: 6px; }
+.aj-res .rp-btn .ri { display: none; }   /* place pour le nom */
+.aj-res .ib { width: 34px; height: 34px; }
+.aj-res .vide.petit { padding: 14px 0; }
+.fiche.aj .pied2 { margin-top: 4px; }
 .act.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-encre); }
 .act.pri .ic { color: inherit; }
 /* Les 3 boutons sous le champ d'ajout de la liste */
