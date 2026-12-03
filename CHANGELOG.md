@@ -1,5 +1,13 @@
 # Foodix — journal des nouveautés
 
+## 1.4.0 — 2026-12-03
+Étapes de recette (facultatives).
+- Formulaire : section « Étapes », une ligne courte par étape (numérotée, glisser pour réordonner, Entrée = suivante), « + détail » pour un texte plus long dessous.
+- Fiche : onglets Ingrédients | Étapes quand la recette en a. Toucher une étape avec détail la déplie ; appui long = étape faite (barrée), oublié en fermant.
+- Bouton « Cuisiner » : écran plein avec les étapes en gros, ingrédients repliés en haut ; l'écran du tel reste allumé.
+- Minuteurs : « 10 min », « 1 h 15 »… dans une étape se touchent pour lancer un compte à rebours (pastille en bas, plusieurs possibles) ; à la fin : bips, vibration, message.
+- Excel : colonne « Étapes » (une étape par ligne, « 1. Phrase — détail »), relue à l'import.
+
 ## 1.3.1 — 2026-12-02
 Écran Menu refait.
 - Ma liste en premier, en haut ; « Vider » (avec confirmation, puis Annuler quelques secondes).

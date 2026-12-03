@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.3.1";
+const VERSION = "1.4.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -43,7 +43,7 @@ const COLONNES = [
   ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"],
   ["prix", "Prix", 7, "niv"], ["difficulte", "Difficulté", 11, "niv"], ["temps", "Temps", 9, "niv"], ["maitrise", "Maîtrise", 13, "niv"],
   ["portions", "Portions", 9, "nombre"], ["ingredients", "Ingrédients", 70, "liste"],
-  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["lien", "Lien", 30], ["notes", "Notes", 40]
+  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"]
 ];
 
 // Mode démo (adresse qui finit par ?demo) : données gardées dans ce navigateur
@@ -2074,6 +2074,7 @@ function ouvrirFiche(id) {
     const txt = esc(sansOpt(t)).replace(/\s+ou\s+/i, ' <i class="ou">ou</i> ');
     return `<li class="${propre ? "propre" : ""} ${dans} ${estOptionnel(t) ? "opt" : ""}">${imgIng(t, 18)}<span>${txt}</span></li>`;
   }).join("");
+  const etapes = etapesDe(r).length, btnCuis = `<button class="btn fi-cuis" data-act="cuisiner">${icone("fire")}Cuisiner</button>`;
   const utilisee = estBase(r) ? S.recettes.filter(x => (x.ingredients || []).some(t => norm(nomCrochets(t) || "") === norm(r.nom))) : [];
   ["form", "rep", "choix", "filtres", "vc", "asm"].forEach(k => delete $("#modal").dataset[k]);
   $("#modal").dataset.recette = id;
@@ -2094,12 +2095,14 @@ function ouvrirFiche(id) {
     ${s2 ? `<div class="fi-tags2">${s2}</div>` : ""}
     ${utilisee.length ? `<p class="infos">Base (sous-recette) : elle sert dans ${utilisee.map(u => `<b>${esc(u.nom)}</b>`).join(", ")}. Jamais proposée dans le menu.</p>` : ""}
     ${nivs}
-    <div><div class="h4">Ingrédients <i>pour ${r.portions || 2}${r.ingredientsSource === "suggestion" ? " · suggérés" : ""}</i></div>
+    ${etapes ? `<div class="fi-ong seg" role="tablist"><button class="on" data-fi-ong="ing" role="tab">Ingrédients <i>pour ${r.portions || 2}</i></button><button data-fi-ong="et" role="tab">Étapes <i>${etapes}</i></button></div>` : ""}
+    <div class="fi-p" data-p="ing">${etapes ? "" : `<div class="h4">Ingrédients <i>pour ${r.portions || 2}${r.ingredientsSource === "suggestion" ? " · suggérés" : ""}</i></div>`}
       ${communs ? `<div class="legende"><i></i>propre à « ${esc(r.variante || r.nom)} » · le reste est commun</div>` : ""}
       ${ings ? `<ul class="ings">${ings}</ul>` : `<div class="sub">Aucun ingrédient.</div>`}</div>
+    ${etapes ? `<div class="fi-p" data-p="et" hidden>${listeEtapes(r)}</div>` : ""}
     ${r.notes ? `<p class="notes">${esc(r.notes)}</p>` : ""}
     ${/^https?:\/\//.test(r.lien || "") ? `<a class="lien" href="${esc(r.lien)}" target="_blank" rel="noopener">${icone("link")}Voir la recette en ligne</a>` : ""}
-    ${estBase(r) ? "" : `<div class="gros">${assemblable(r) ? `<button class="btn fi-asm" data-act="assembler">${icone("utensils")}Assembler</button>` : ""}
+    ${estBase(r) ? (etapes ? `<div class="gros">${btnCuis}</div>` : "") : `<div class="gros">${assemblable(r) ? `<button class="btn fi-asm" data-act="assembler">${icone("utensils")}Assembler</button>` : ""}${etapes ? btnCuis : ""}
       ${menuEnCours() && menuEnCours().repas.some(x => x.id === r.id)
         ? `<button class="btn" disabled>${icone("check")}Dans la liste</button>`
         : `<button class="btn pri" data-act="au-menu">${icone("cart")}À la liste</button>`}</div>`}
@@ -2117,8 +2120,107 @@ function basculerFavori() {
   const f = $("#modal .fiche"); if (f) { f.style.animation = "none"; f.parentElement.style.animation = "none"; }
 }
 
+/* ---------- Étapes d'une recette (1.4.0) : r.etapes = [{ t: phrase courte, d: détail facultatif }] ---------- */
+const etapesDe = r => ((r && r.etapes) || []).filter(e => e && e.t);
+// « 10 min », « 1 h 30 », « 45 s » deviennent un bouton minuteur. (?![a-zà-ÿ]) : pas « 2 sachets », « 3 heures » oui.
+const RE_TEMPS = /(\d+)\s*h(?:eures?)?\s*(\d{1,2})?(?![a-zà-ÿ])|(\d+)\s*(?:min(?:utes?)?|mn)(?![a-zà-ÿ])|(\d+)\s*(?:s|sec|secondes?)(?![a-zà-ÿ])/gi;
+const avecMinuteurs = txt => esc(txt).replace(RE_TEMPS, (m, h, hm, mi, se) => {
+  const s = h ? +h * 3600 + (+hm || 0) * 60 : mi ? +mi * 60 : +se;
+  return s > 0 ? `<button type="button" class="minu" data-minu="${s}">${icone("clock")}${m}</button>` : m;
+});
+// Étapes cochées (appui long) : pour la recette ouverte seulement, oubliées en fermant
+let etFaites = null;
+const etFaite = (rid, i) => !!etFaites && etFaites.rid === rid && etFaites.l.has(i);
+const listeEtapes = (r, gros) => `<ol class="etapes ${gros ? "gros" : ""}">${etapesDe(r).map((e, i) => `<li class="et ${etFaite(r.id, i) ? "fait" : ""} ${e.d ? "a-d" : ""}" data-etape="${i}">
+  <span class="et-n">${i + 1}</span><div class="et-c"><div class="et-t">${avecMinuteurs(e.t)}</div>${e.d ? `<div class="et-d">${avecMinuteurs(e.d)}</div>` : ""}</div>${e.d ? icone("down", "et-chev") : ""}</li>`).join("")}</ol>`;
+function cocherEtape(li) {
+  const rid = $("#modal").dataset.recette || $("#modal").dataset.cuis, i = +li.dataset.etape;
+  if (!etFaites || etFaites.rid !== rid) etFaites = { rid, l: new Set() };
+  etFaites.l.has(i) ? etFaites.l.delete(i) : etFaites.l.add(i);
+  li.classList.toggle("fait", etFaites.l.has(i));
+  vibrer(etFaites.l.has(i) ? "coche" : "decoche");
+}
+
+// Écran « Cuisiner » : les étapes en gros, ingrédients repliés en haut ; l'écran du tel reste allumé
+let veille = null;
+async function garderAllume(oui) {
+  try {
+    if (oui && !veille && navigator.wakeLock && document.visibilityState === "visible") { veille = await navigator.wakeLock.request("screen"); veille.addEventListener("release", () => { veille = null; }); }
+    if (!oui && veille) { const v = veille; veille = null; await v.release(); }
+  } catch (e) { /* refusé (batterie faible…) : tant pis */ }
+}
+// Le navigateur relâche le verrou quand on quitte l'appli : on le reprend au retour
+document.addEventListener("visibilitychange", () => { if ($("#modal").dataset.cuis) garderAllume(true); });
+function ouvrirCuisiner(id) {
+  const r = recette(id); if (!r) return;
+  const md = $("#modal");
+  ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc", "aj"].forEach(k => delete md.dataset[k]);
+  md.dataset.cuis = id;
+  md.innerHTML = `<div class="voile cuis-v"><div class="fiche cuis" role="dialog" aria-label="Cuisiner ${esc(r.nom)}">
+    <div class="fi-hd">${dishImg(r, 32)}<div class="txt"><h2>${esc(r.nom)}</h2></div><button class="ib" data-act="cuis-fermer" aria-label="Fermer">${icone("x")}</button></div>
+    <details class="cuis-ings"><summary>${icone("carrot")}Ingrédients<small>pour ${r.portions || 2}</small>${icone("down", "chev")}</summary>
+      <ul class="ings">${ingsSeuls(r).map(t => `<li class="${estOptionnel(t) ? "opt" : ""}">${imgIng(t, 16)}<span>${esc(sansOpt(t))}</span></li>`).join("")}</ul></details>
+    <div class="cuis-corps">${listeEtapes(r, true)}</div></div></div>`;
+  garderAllume(true);
+}
+function montrerOngletFiche(k) {
+  document.querySelectorAll("#modal [data-fi-ong]").forEach(b => { b.classList.toggle("on", b.dataset.fiOng === k); b.setAttribute("aria-selected", b.dataset.fiOng === k); });
+  document.querySelectorAll("#modal .fi-p").forEach(p => { p.hidden = p.dataset.p !== k; });
+}
+// Fermer : oublie les coches et rend la veille au tel (Cuisiner -> retour à la fiche, voir cuis-fermer)
+function finEtapes() {
+  if ($("#modal").dataset.cuis) { delete $("#modal").dataset.cuis; garderAllume(false); }
+  etFaites = null;
+}
+
+// Minuteurs : petites pastilles en haut de l'écran, au-dessus de tout ; plusieurs à la fois possibles.
+// Le compte se fait à l'heure de fin (pas en ajoutant des secondes) : juste même si le tel a mis l'appli en pause.
+const minuteurs = [];
+let ticMinu = null, sonMinu = null;
+const fmtMinu = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0");
+function lancerMinuteur(s, nom) {
+  // le son ne peut démarrer qu'après un toucher : on prépare le haut-parleur maintenant
+  try { sonMinu = sonMinu || new (window.AudioContext || window.webkitAudioContext)(); sonMinu.resume(); } catch (e) { /* pas de son */ }
+  minuteurs.push({ id: Date.now() + Math.random(), fin: Date.now() + s * 1000, nom });
+  vibrer("ajout"); majMinuteurs();
+}
+function bip() {
+  if (!sonMinu) return;
+  try { [0, .35, .7].forEach(t => { const o = sonMinu.createOscillator(), g = sonMinu.createGain(); o.frequency.value = 880; g.gain.value = .25; o.connect(g).connect(sonMinu.destination); o.start(sonMinu.currentTime + t); o.stop(sonMinu.currentTime + t + .2); }); } catch (e) { /* */ }
+}
+function majMinuteurs() {
+  let box = $("#minuteurs");
+  if (!minuteurs.length) { if (box) box.remove(); clearInterval(ticMinu); ticMinu = null; return; }
+  if (!box) { box = document.createElement("div"); box.id = "minuteurs"; document.body.appendChild(box); }
+  const now = Date.now();
+  minuteurs.forEach(m => { if (!m.sonne && now >= m.fin) { m.sonne = true; bip(); vibrer([400, 150, 400, 150, 400]); toast("Minuteur fini" + (m.nom ? " : " + m.nom : "")); } });
+  box.innerHTML = minuteurs.map(m => { const r = Math.max(0, Math.ceil((m.fin - now) / 1000));
+    return `<div class="mt ${r ? "" : "fini"}">${icone("clock")}<b>${fmtMinu(r)}</b>${m.nom ? `<small>${esc(m.nom)}</small>` : ""}<button type="button" class="ib" data-minu-stop="${m.id}" aria-label="Arrêter le minuteur">${icone("x")}</button></div>`; }).join("");
+  if (!ticMinu) ticMinu = setInterval(majMinuteurs, 1000);
+}
+
+// Formulaire : une ligne par étape (comme les ingrédients), détail facultatif dessous ; la dernière ligne sert à ajouter
+const ligneEtape = (e, ajout = false) => `<div class="li le ${ajout ? "ajout" : ""}"><span class="poignee" aria-label="Déplacer">${icone("grip")}</span><span class="li-plus">${icone("plus")}</span><span class="le-n"></span>
+  <input class="le-t" value="${esc(e ? e.t : "")}" placeholder="${ajout ? "Ajouter une étape" : "Étape"}" autocomplete="off" enterkeyhint="next" aria-label="Étape">
+  <button type="button" class="le-db" data-act="etape-detail" ${e && e.d ? "hidden" : ""}>${icone("plus")}détail</button><button type="button" class="ib" data-act="retirer-etape" aria-label="Retirer">${icone("x")}</button>
+  <textarea class="le-d" rows="2" placeholder="Détail (facultatif)" aria-label="Détail" ${e && e.d ? "" : "hidden"}>${esc(e && e.d || "")}</textarea></div>`;
+function activerEtapeAjout(li) {
+  li.classList.remove("ajout");
+  li.querySelector(".le-t").placeholder = "Étape";
+  $("#f-etapes").insertAdjacentHTML("beforeend", ligneEtape(null, true));
+}
+const lireEtapes = () => [...document.querySelectorAll("#f-etapes > .le:not(.ajout)")].map(li => {
+  const t = li.querySelector(".le-t").value.trim(), d = li.querySelector(".le-d").value.trim();
+  return t ? (d ? { t, d } : { t }) : null;
+}).filter(Boolean);
+// Excel : une étape par ligne, « 1. Phrase — détail »
+const etapesVersCase = l => (l || []).map((e, i) => `${i + 1}. ${e.t}${e.d ? " — " + e.d.replace(/\s*\n\s*/g, " ") : ""}`).join("\n");
+const etapesDepuisCase = s => String(s).split(/\n+/).map(x => x.replace(/^\s*\d+\s*[.)-]\s*/, "").trim()).filter(Boolean)
+  .map(x => { const m = x.split(/\s+[—–]\s+/); const t = m.shift().trim(), d = m.join(" — ").trim(); return d ? { t, d } : { t }; });
+
 function fermer() {
   const retourAjout = finAjout();
+  finEtapes();
   $("#modal").innerHTML = "";
   ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc"].forEach(k => delete $("#modal").dataset[k]);
   finFicheIng();
@@ -2313,6 +2415,8 @@ function ouvrirFormulaire(brouillon, titre) {
       <div class="fo-bsc">${ETIQUETTES.map(([k, i, t]) => `<button type="button" class="bsc ${r[k] ? "on" : ""}" data-case="${k}" data-teinte="${k}">${icone(i)}${t}</button>`).join("")}</div>
       <div class="fo-sec"><div class="fo-sec-t">Ingrédients<span class="fo-portions"><span>pour</span><button type="button" data-act="portions" data-v="-1" aria-label="Moins">−</button><b id="f-portions">${r.portions || 2}</b><button type="button" data-act="portions" data-v="1" aria-label="Plus">+</button></span></div>
         <div class="ingl" id="f-ings">${(r.ingredients || []).map(t => ligneIngredient(t)).join("")}${ligneIngredient("", true)}</div></div>
+      <div class="fo-sec"><div class="fo-sec-t">Étapes</div>
+        <div class="ingl etl" id="f-etapes">${etapesDe(r).map(e => ligneEtape(e)).join("")}${ligneEtape(null, true)}</div></div>
       <button type="button" class="fo-pd" data-act="plus" aria-expanded="false"><span><span class="lib">Plus de détails</span>${icone("down")}</span></button>
       <div id="f-plus" class="fo-plus" hidden>
         <div class="fo-tags">${ldTag("saison")}${ldTag("origine")}${ldTag("preparation")}</div>
@@ -2328,6 +2432,8 @@ function ouvrirFormulaire(brouillon, titre) {
   rendreTriable($("#f-ings"), ".li:not(.ajout)", $(".fo-corps"));
   majSections();
   $("#f-ings").addEventListener("pointerup", () => setTimeout(() => { const aj = $("#f-ings .li.ajout"); if (aj && aj.nextElementSibling) $("#f-ings").appendChild(aj); majSections(); }, 30));
+  rendreTriable($("#f-etapes"), ".le:not(.ajout)", $(".fo-corps"));
+  $("#f-etapes").addEventListener("pointerup", () => setTimeout(() => { const aj = $("#f-etapes .le.ajout"); if (aj && aj.nextElementSibling) $("#f-etapes").appendChild(aj); }, 30));
   // une ombre sous l'en-tête dès qu'on fait défiler
   const corps = $(".fo-corps"), hd = $(".fo-hd");
   corps.addEventListener("scroll", () => hd.classList.toggle("ombre", corps.scrollTop > 4), { passive: true });
@@ -2454,6 +2560,8 @@ function lireFormulaire() {
   const lien = $("#f-lien").value.trim(), notes = $("#f-notes").value.trim();
   if (lien) r.lien = lien; else delete r.lien;
   if (notes) r.notes = notes; else delete r.notes;
+  const et = lireEtapes();
+  if (et.length) r.etapes = et; else delete r.etapes;
   return r;
 }
 
@@ -2726,12 +2834,13 @@ function versCase(type, k, v) {
   if (type === "oui") return v ? "Oui" : "Non";
   if (type === "niv") return v ? NIVEAUX[k][v - 1] : "";
   if (type === "liste") return (v || []).join("; ");
+  if (type === "etapes") return etapesVersCase(v);
   return v ?? "";
 }
 // Colonnes des onglets « Ingrédients » et « Produits ménagers » (Type : seulement relu dans les anciens fichiers « Banque d'ingrédients »)
 const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
-const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, lien: 24, notes: 40, id: 28 };
+const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, lien: 24, notes: 40, etapes: 60, id: 28 };
 const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "prix", "portions", "suggeres"]);
 const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
@@ -2852,6 +2961,7 @@ function depuisCase(type, k, v) {
   }
   if (type === "nombre") return +s > 0 ? +s : undefined;
   if (type === "liste") return s.split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
+  if (type === "etapes") return etapesDepuisCase(s);
   return s;
 }
 
@@ -3171,8 +3281,8 @@ function changerOnglet(tab, depuisX = 0) {
 // Fermer une fenêtre en douceur : elle redescend, le fond s'éclaircit (si rien d'autre ne s'est ouvert entre-temps)
 function fermerDoux() {
   const fiche = $("#modal .fiche"), voile = $("#modal .voile");
-  if (!fiche || !animOK() || $("#modal").dataset.form || $("#modal").classList.contains("lateral") || (S.aj && !$("#modal").dataset.aj)) return fermer();
-  finAjout();
+  if (!fiche || !animOK() || $("#modal").dataset.form || $("#modal").classList.contains("lateral") || (S.aj && !$("#modal").dataset.aj) || $("#modal").dataset.cuis) return fermer();
+  finAjout(); finEtapes();
   const contenu = $("#modal").firstElementChild;
   ["recette", "form", "rep", "src", "choix", "archive"].forEach(k => delete $("#modal").dataset[k]);
   finFicheIng();
@@ -3381,6 +3491,15 @@ document.addEventListener("click", e => {
   // après un appui long, le clic qui suit ne compte pas
   const lg = t.closest && t.closest("[data-long]");
   if (lg) { delete lg.dataset.long; e.preventDefault(); return; }
+  // Étapes : minuteur, onglets de la fiche, détail qui se déplie
+  const minu = t.closest && t.closest("[data-minu]");
+  if (minu) { const li = minu.closest(".et"); lancerMinuteur(+minu.dataset.minu, li ? "Étape " + (+li.dataset.etape + 1) : ""); return; }
+  const mstop = t.closest && t.closest("[data-minu-stop]");
+  if (mstop) { const k = minuteurs.findIndex(m => String(m.id) === mstop.dataset.minuStop); if (k >= 0) minuteurs.splice(k, 1); vibrer("pas"); majMinuteurs(); return; }
+  const fong = t.closest && t.closest("[data-fi-ong]");
+  if (fong) { montrerOngletFiche(fong.dataset.fiOng); vibrer("pas"); return; }
+  const etD = t.closest && t.closest(".et.a-d");
+  if (etD) { etD.classList.toggle("ouvert"); return; }
   if (t.id === "ic-pop") return fermerIconesIng();   // toucher le fond grisé de la fenêtre des icônes
   if ($("#menu-tri") && !t.closest("#menu-tri") && !t.closest("[data-act='trier']")) fermerTri();
   // le petit menu de l'appui long se ferme au clic suivant (après avoir fait ce qu'on a touché dedans)
@@ -3573,6 +3692,10 @@ document.addEventListener("click", e => {
     case "voir": { const o = repasOuvert(); if (o) ouvrirFiche(o.l[o.i].id); break; }
     case "retirer": retirer(); break;
     case "au-menu": auMenu(); break;
+    case "cuisiner": ouvrirCuisiner($("#modal").dataset.recette); break;
+    case "cuis-fermer": { const id = $("#modal").dataset.cuis; delete $("#modal").dataset.cuis; garderAllume(false); ouvrirFiche(id); montrerOngletFiche("et"); break; }
+    case "etape-detail": { const li = el.closest(".le"), d = li.querySelector(".le-d"); d.hidden = false; el.hidden = true; d.focus(); break; }
+    case "retirer-etape": el.closest(".le").remove(); vibrer("retire"); break;
     case "nouvelle": nouvelle(); break;
     case "menu3": $("#menu3").hidden = !$("#menu3").hidden; break;
     case "modifier": modifier(); break;
@@ -3658,6 +3781,8 @@ document.addEventListener("input", e => {
   // En tapant un ingrédient, son petit dessin se met à jour
   const li = e.target.closest && e.target.closest("#f-ings .li");
   if (li && li.classList.contains("ajout") && e.target.value.trim()) activerLigneAjout(li);
+  const le = e.target.matches && e.target.matches("#f-etapes .le.ajout .le-t") && e.target.value.trim() && e.target.closest(".le");
+  if (le) activerEtapeAjout(le);
   if (li && !li.classList.contains("sect") && li.querySelector("img")) {
     li.querySelector("img").outerHTML = dessinIng(e.target.value); majSuggIng(li);
     li.classList.toggle("opt", estOptionnel(e.target.value));
@@ -3700,6 +3825,7 @@ appuiLong(".barre-r [data-bascule]", el => {
   setTimeout(() => bu.remove(), 1800);
 });
 appuiLong(".bq-t[data-bq-ouvrir]", commanderBanque);
+appuiLong(".et[data-etape]", cocherEtape);
 // Courses : toucher le nom d'un article ne fait rien (seule la case coche, choix du propriétaire) ; l'appui long ouvre sa fiche
 appuiLong(".it [data-art-fiche]", el => ouvrirArtFiche(el.dataset.artFiche));
 // Appui long sur l'onglet Recettes : Ingrédients (la banque) et Nouvelle recette
@@ -3737,6 +3863,8 @@ document.addEventListener("keydown", e => {
   // Entrée dans un ingrédient : nouvelle ligne juste en dessous (comme une liste au clavier)
   const li = e.target.closest && e.target.closest("#f-ings .li");
   if (li && e.key === "Enter") { e.preventDefault(); ajouterIngredient(li); return; }
+  // Entrée dans une étape : on passe à la suivante (la ligne d'ajout en bas)
+  if (e.key === "Enter" && e.target.matches && e.target.matches("#f-etapes .le-t")) { e.preventDefault(); const s = e.target.closest(".le").nextElementSibling; if (s) s.querySelector(".le-t").focus(); return; }
   if (e.key === "Enter" && e.target.id === "ajout-art") { e.preventDefault(); ajouterArticle(); return; }
   if (e.key === "Enter" && e.target.id === "q-bq") { e.preventDefault(); ajouterDepuisBanque(); return; }
   if (e.key === "Enter" && e.target.id === "cp-ing") { e.preventDefault(); cpIngredient(e.target.value); return; }
