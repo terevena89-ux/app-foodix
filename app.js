@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -2128,11 +2128,58 @@ const avecMinuteurs = txt => esc(txt).replace(RE_TEMPS, (m, h, hm, mi, se) => {
   const s = h ? +h * 3600 + (+hm || 0) * 60 : mi ? +mi * 60 : +se;
   return s > 0 ? `<button type="button" class="minu" data-minu="${s}">${icone("clock")}${m}</button>` : m;
 });
+// Icône d'une étape (Phosphor, symboles « p-… » dans index.html) + petit ingrédient de la recette en bas à droite.
+// Choix gardés sur l'étape : e.i / e.g absents = deviné, "-" = aucun, sinon la clé d'icône / le texte de l'ingrédient.
+// Devinée d'après les mots : la 1re règle qui marche gagne (le four avant « cuire », la casserole avant « ajouter »…).
+const ICONES_ET = [
+  ["oven", "Four", /\b(four|enfourn|prechauff|gratin|rotir)/],
+  ["bowl-steam", "Vapeur", /vapeur/],
+  ["campfire", "Barbecue", /barbecue|plancha|\bbrais/],
+  ["egg-crack", "Œufs", /\bcass\w* (les |l |des )?oeuf/],
+  ["scissors", "Ciseaux", /ciseau/],
+  ["knife", "Couper", /\b(coup|eminc|hach|tranch|cisel|decoup|eplu|pel(er|ez)\b|epep|zest|rap(er|ez)\b|detaill|rondelle|lamelle|en des\b)/],
+  ["funnel", "Égoutter", /egoutt|filtr|passoire|tamis/],
+  ["scales", "Peser", /\bpes(er|ez)\b/],
+  ["drop", "Huile / arroser", /\b(huil(er|ez)|arros|napp|graiss)/],
+  ["sparkle", "Assaisonner", /\b(sal(er|ez)\b|poivr|assaison|saupoudr|parsem)/],
+  ["wine", "Déglacer", /deglac/],
+  ["cooking-pot", "Casserole", /\b(casserole|bouill|mijot|faitout|cocotte|blanch|poch)/],
+  ["flame", "Poêle / saisir", /\b(poel|revenir|saisi|dor(er|ez)\b|rissol|grill|frire|frit|sauter|caramelis|fond(re|ez)\b)/],
+  ["fire", "Cuire", /\b(cuire|cuisson|cuit|chauff)/],
+  ["spiral", "Remuer", /\b(remu|touill)/],
+  ["hand", "À la main", /\b(petr|malax|form(er|ez)\b|faconn|roul(er|ez)\b|etal|frott)/],
+  ["bowl-food", "Mélanger", /\b(melang|fouett|batt|incorpor|mix|ajout|vers(er|ez)\b|combin)/],
+  ["snowflake", "Au frais", /\b(frigo|refriger|congel|refroid|au frais)/],
+  ["hourglass", "Reposer", /\b(repos|attend|marin|lever)/],
+  ["thermometer", "Température", /temperatur|thermom/],
+  ["jar", "Conserver", /\b(bocal|conserv)/],
+  ["tray", "Plaque", /\bplaque\b/],
+  ["fork-knife", "Servir", /\b(servi|dress|degust)/],
+  ["timer", "Minuteur", null]   // au choix seulement
+];
+const svgEt = k => `<svg class="ic pi" viewBox="0 0 256 256" aria-hidden="true"><use href="#p-${k}"/></svg>`;
+const devinerIcone = t => { const n = norm(t); const x = ICONES_ET.find(([, , re]) => re && re.test(n)); return x ? x[0] : null; };
+// Ingrédient cité dans l'étape : le 1er mot de son nom (sans s / x final) trouvé dans la phrase ; le plus tôt cité gagne
+function devinerIng(ings, t) {
+  const n = " " + norm(t).replace(/[^a-z0-9]+/g, " ") + " ";
+  let best = null, pos = Infinity;
+  ings.forEach(x => {
+    if (estSection(x) || nomCrochets(x)) return;
+    const it = parseItem(ingPourIcone(x)), mot = norm(it ? it.name : x).replace(/[^a-z0-9]+/g, " ").trim().split(" ")[0].replace(/[sx]$/, "");
+    if (mot.length < 3) return;
+    const k = n.indexOf(" " + mot);
+    if (k >= 0 && k < pos) { pos = k; best = x; }
+  });
+  return best;
+}
+const iconeEtape = e => e.i === "-" ? null : e.i || devinerIcone(e.t);
+const ingEtape = (e, ings) => e.g === "-" ? null : e.g || devinerIng(ings, e.t);
+const pastilleEt = (ic, ing) => ic || ing ? `<span class="et-ic">${ic ? svgEt(ic) : ""}${ing ? `<span class="et-mini ${ic ? "" : "seul"}">${imgIng(ing, 16)}</span>` : ""}</span>` : "";
 // Étapes cochées (appui long) : pour la recette ouverte seulement, oubliées en fermant
 let etFaites = null;
 const etFaite = (rid, i) => !!etFaites && etFaites.rid === rid && etFaites.l.has(i);
 const listeEtapes = (r, gros) => `<ol class="etapes ${gros ? "gros" : ""}">${etapesDe(r).map((e, i) => `<li class="et ${etFaite(r.id, i) ? "fait" : ""} ${e.d ? "a-d" : ""}" data-etape="${i}">
-  <span class="et-n">${i + 1}</span><div class="et-c"><div class="et-t">${avecMinuteurs(e.t)}</div>${e.d ? `<div class="et-d">${avecMinuteurs(e.d)}</div>` : ""}</div>${e.d ? icone("down", "et-chev") : ""}</li>`).join("")}</ol>`;
+  <span class="et-n">${i + 1}</span>${pastilleEt(iconeEtape(e), ingEtape(e, r.ingredients || []))}<div class="et-c"><div class="et-t">${avecMinuteurs(e.t)}</div>${e.d ? `<div class="et-d">${avecMinuteurs(e.d)}</div>` : ""}</div>${e.d ? icone("down", "et-chev") : ""}</li>`).join("")}</ol>`;
 function cocherEtape(li) {
   const rid = $("#modal").dataset.recette || $("#modal").dataset.cuis, i = +li.dataset.etape;
   if (!etFaites || etFaites.rid !== rid) etFaites = { rid, l: new Set() };
@@ -2200,8 +2247,8 @@ function majMinuteurs() {
 }
 
 // Formulaire : une ligne par étape (comme les ingrédients), détail facultatif dessous ; la dernière ligne sert à ajouter
-const ligneEtape = (e, ajout = false) => `<div class="li le ${ajout ? "ajout" : ""}"><span class="poignee" aria-label="Déplacer">${icone("grip")}</span><span class="li-plus">${icone("plus")}</span><span class="le-n"></span>
-  <input class="le-t" value="${esc(e ? e.t : "")}" placeholder="${ajout ? "Ajouter une étape" : "Étape"}" autocomplete="off" enterkeyhint="next" aria-label="Étape">
+const ligneEtape = (e, ajout = false) => `<div class="li le ${ajout ? "ajout" : ""}" ${e && e.i ? `data-i="${esc(e.i)}"` : ""} ${e && e.g ? `data-g="${esc(e.g)}"` : ""}><span class="poignee" aria-label="Déplacer">${icone("grip")}</span><span class="li-plus">${icone("plus")}</span><span class="le-n"></span>
+  <button type="button" class="le-ic" data-act="etape-ic" aria-label="Icône de l'étape"></button><input class="le-t" value="${esc(e ? e.t : "")}" placeholder="${ajout ? "Ajouter une étape" : "Étape"}" autocomplete="off" enterkeyhint="next" aria-label="Étape">
   <button type="button" class="le-db" data-act="etape-detail" ${e && e.d ? "hidden" : ""}>${icone("plus")}détail</button><button type="button" class="ib" data-act="retirer-etape" aria-label="Retirer">${icone("x")}</button>
   <textarea class="le-d" rows="2" placeholder="Détail (facultatif)" aria-label="Détail" ${e && e.d ? "" : "hidden"}>${esc(e && e.d || "")}</textarea></div>`;
 function activerEtapeAjout(li) {
@@ -2211,12 +2258,53 @@ function activerEtapeAjout(li) {
 }
 const lireEtapes = () => [...document.querySelectorAll("#f-etapes > .le:not(.ajout)")].map(li => {
   const t = li.querySelector(".le-t").value.trim(), d = li.querySelector(".le-d").value.trim();
-  return t ? (d ? { t, d } : { t }) : null;
+  if (!t) return null;
+  const e = { t };
+  if (d) e.d = d;
+  if (li.dataset.i) e.i = li.dataset.i;
+  if (li.dataset.g) e.g = li.dataset.g;
+  return e;
 }).filter(Boolean);
-// Excel : une étape par ligne, « 1. Phrase — détail »
-const etapesVersCase = l => (l || []).map((e, i) => `${i + 1}. ${e.t}${e.d ? " — " + e.d.replace(/\s*\n\s*/g, " ") : ""}`).join("\n");
+// Pastille de la ligne dans Modifier : suit la phrase et les ingrédients tapés (un choix fait à la main reste)
+const ingsForm = () => [...document.querySelectorAll("#f-ings > .li:not(.sect):not(.ajout) input")].map(i => i.value.trim()).filter(Boolean);
+function majIcEtape(li, ings = ingsForm()) {
+  const b = li.querySelector(".le-ic"); if (!b) return;
+  const e = { t: li.querySelector(".le-t").value, i: li.dataset.i, g: li.dataset.g };
+  b.innerHTML = pastilleEt(iconeEtape(e), ingEtape(e, ings)) || `<span class="et-ic vide">${svgEt("sparkle")}</span>`;
+}
+const majIcEtapes = () => { const ings = ingsForm(); document.querySelectorAll("#f-etapes > .le:not(.ajout)").forEach(li => majIcEtape(li, ings)); };
+// Petit panneau sous la ligne : Icône (Auto / Aucune / la liste) et Ingrédient (Auto / Aucun / ceux de la recette)
+function choixIcEtape(li) {
+  const ouvert = li.querySelector(".le-choix");
+  document.querySelectorAll("#f-etapes .le-choix").forEach(p => p.remove());
+  if (ouvert) return;
+  const ings = ingsForm(), i = li.dataset.i, g = li.dataset.g;
+  const bt = (k, v, on, html, lib) => `<button type="button" class="lc-b ${on ? "on" : ""}" data-act="etape-ic-choix" data-k="${k}" data-v="${esc(v)}" title="${esc(lib)}" aria-label="${esc(lib)}">${html}</button>`;
+  li.insertAdjacentHTML("beforeend", `<div class="le-choix">
+    <div class="lc-t">Icône</div><div class="lc-g">${bt("i", "", !i, "Auto", "Auto")}${bt("i", "-", i === "-", "Aucune", "Aucune")}${ICONES_ET.map(([k, lib]) => bt("i", k, i === k, svgEt(k), lib)).join("")}</div>
+    <div class="lc-t">Ingrédient</div><div class="lc-g">${bt("g", "", !g, "Auto", "Auto")}${bt("g", "-", g === "-", "Aucun", "Aucun")}${ings.map(x => bt("g", x, g === x, imgIng(x, 16) + `<span>${esc(parseItem(ingPourIcone(x)) ? parseItem(ingPourIcone(x)).name : x)}</span>`, x)).join("")}</div></div>`);
+}
+function choisirIcEtape(b) {
+  const li = b.closest(".le"), k = b.dataset.k, v = b.dataset.v;
+  if (v) li.dataset[k] = v; else delete li.dataset[k];
+  b.parentElement.querySelectorAll(".lc-b").forEach(x => x.classList.toggle("on", x === b));
+  majIcEtape(li); vibrer("pas");
+}
+// Excel : une étape par ligne, « 1. Phrase — détail » ; choix faits à la main en fin de ligne : « {icône: oven | ingr.: Oignon} »
+const etapesVersCase = l => (l || []).map((e, i) => {
+  const ch = [e.i && "icône: " + e.i, e.g && "ingr.: " + e.g].filter(Boolean).join(" | ");
+  return `${i + 1}. ${e.t}${e.d ? " — " + e.d.replace(/\s*\n\s*/g, " ") : ""}${ch ? ` {${ch}}` : ""}`;
+}).join("\n");
 const etapesDepuisCase = s => String(s).split(/\n+/).map(x => x.replace(/^\s*\d+\s*[.)-]\s*/, "").trim()).filter(Boolean)
-  .map(x => { const m = x.split(/\s+[—–]\s+/); const t = m.shift().trim(), d = m.join(" — ").trim(); return d ? { t, d } : { t }; });
+  .map(x => {
+    const e = {}, ch = x.match(/\s*\{([^{}]*)\}\s*$/);
+    if (ch) {
+      x = x.slice(0, ch.index);
+      ch[1].split("|").forEach(p => { const [k, ...v] = p.split(":"), val = v.join(":").trim(); if (!val) return; if (/^\s*ic/i.test(k)) e.i = val; else if (/^\s*ing/i.test(k)) e.g = val; });
+    }
+    const m = x.split(/\s+[—–]\s+/), d = m.slice(1).join(" — ").trim();
+    return Object.assign({ t: m[0].trim() }, d ? { d } : {}, e);
+  });
 
 function fermer() {
   const retourAjout = finAjout();
@@ -2433,6 +2521,7 @@ function ouvrirFormulaire(brouillon, titre) {
   majSections();
   $("#f-ings").addEventListener("pointerup", () => setTimeout(() => { const aj = $("#f-ings .li.ajout"); if (aj && aj.nextElementSibling) $("#f-ings").appendChild(aj); majSections(); }, 30));
   rendreTriable($("#f-etapes"), ".le:not(.ajout)", $(".fo-corps"));
+  majIcEtapes();
   $("#f-etapes").addEventListener("pointerup", () => setTimeout(() => { const aj = $("#f-etapes .le.ajout"); if (aj && aj.nextElementSibling) $("#f-etapes").appendChild(aj); }, 30));
   // une ombre sous l'en-tête dès qu'on fait défiler
   const corps = $(".fo-corps"), hd = $(".fo-hd");
@@ -3696,6 +3785,8 @@ document.addEventListener("click", e => {
     case "cuis-fermer": { const id = $("#modal").dataset.cuis; delete $("#modal").dataset.cuis; garderAllume(false); ouvrirFiche(id); montrerOngletFiche("et"); break; }
     case "etape-detail": { const li = el.closest(".le"), d = li.querySelector(".le-d"); d.hidden = false; el.hidden = true; d.focus(); break; }
     case "retirer-etape": el.closest(".le").remove(); vibrer("retire"); break;
+    case "etape-ic": choixIcEtape(el.closest(".le")); break;
+    case "etape-ic-choix": choisirIcEtape(el); break;
     case "nouvelle": nouvelle(); break;
     case "menu3": $("#menu3").hidden = !$("#menu3").hidden; break;
     case "modifier": modifier(); break;
@@ -3783,6 +3874,8 @@ document.addEventListener("input", e => {
   if (li && li.classList.contains("ajout") && e.target.value.trim()) activerLigneAjout(li);
   const le = e.target.matches && e.target.matches("#f-etapes .le.ajout .le-t") && e.target.value.trim() && e.target.closest(".le");
   if (le) activerEtapeAjout(le);
+  if (e.target.matches && e.target.matches("#f-etapes .le-t")) majIcEtape(e.target.closest(".le"));
+  else if (li) majIcEtapes();
   if (li && !li.classList.contains("sect") && li.querySelector("img")) {
     li.querySelector("img").outerHTML = dessinIng(e.target.value); majSuggIng(li);
     li.classList.toggle("opt", estOptionnel(e.target.value));

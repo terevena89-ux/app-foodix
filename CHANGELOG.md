@@ -1,5 +1,12 @@
 # Foodix — journal des nouveautés
 
+## 1.4.1 — 2026-12-03
+Icônes des étapes.
+- Chaque étape a une petite icône noir et blanc (four, couteau, poêle, casserole, repos…), devinée d'après la phrase, et le dessin de l'ingrédient cité en petit en bas à droite.
+- Modifier : toucher l'icône d'une étape ouvre un choix (Auto / Aucune / 24 icônes ; ingrédient Auto / Aucun / ceux de la recette).
+- Icônes tirées de Phosphor Icons (licence MIT, voir `LICENCE-phosphor.txt`).
+- Excel : les choix faits à la main sont gardés en fin de ligne, « {icône: oven | ingr.: Oignon} ».
+
 ## 1.4.0 — 2026-12-03
 Étapes de recette (facultatives).
 - Formulaire : section « Étapes », une ligne courte par étape (numérotée, glisser pour réordonner, Entrée = suivante), « + détail » pour un texte plus long dessous.
