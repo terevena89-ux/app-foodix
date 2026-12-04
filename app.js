@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.4.1";
+const VERSION = "1.4.2";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -2531,12 +2531,12 @@ function ouvrirFormulaire(brouillon, titre) {
 }
 const piedFormulaire = () => `<button type="button" class="btn ghost" data-act="fermer">Annuler</button><button type="button" class="btn pri" data-act="enregistrer">Enregistrer</button>`;
 const formModifie = () => $("#modal").dataset.form && $("#modal").depart && JSON.stringify(lireFormulaire()) !== $("#modal").depart;
-// Fermer avec des changements : on demande avant de tout perdre
+// Fermer avec des changements : même question à 3 boutons que dans toutes les applis (garde-fiche.js)
 function demanderAbandon() {
-  $("#fo-pied").innerHTML = `<span class="fo-abandon">Abandonner les modifications ?</span>
-    <button type="button" class="btn ghost" data-act="fo-continuer">Continuer</button><button type="button" class="btn danger" data-act="fermer" data-force="1">Abandonner</button>`;
-  $(".fo").classList.remove("clavier");
-  vibrer("pas");
+  GardeFiche.demander().then(r => {
+    if (r === "enregistrer") $('#modal [data-act="enregistrer"]')?.click();
+    else if (r === "jeter") fermer();
+  });
 }
 
 // Une ligne d'ingrédient : poignée pour glisser, dessin, texte, croix
@@ -3978,6 +3978,7 @@ document.addEventListener("keydown", e => {
 // (formulaire « Encore Retour », sous-écran) faisait donc quitter l'appli au Retour suivant.
 // D'où une réserve de pages, posée seulement juste après un toucher (userActivation).
 const RESERVE = 3;
+if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
 const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || atelierOuvert());
 function majGardeRetour() {
@@ -4001,11 +4002,7 @@ function fermerDessus() {
   if (md.innerHTML) {
     const retour = md.querySelector(".retour");  // sous-écran (ex. Thème) : on remonte d'un cran
     if (retour) return retour.click();
-    if (md.dataset.form && Date.now() - retourFormT > 3000) {  // formulaire : pour ne pas perdre la saisie, il faut appuyer deux fois
-      retourFormT = Date.now();
-      return toast("Encore Retour pour abandonner la saisie");
-    }
-    if (md.dataset.form) return fermer();
+    if (md.dataset.form) return formModifie() ? demanderAbandon() : fermer();   // formulaire touché : on demande
     const x = md.querySelector('[data-act="fermer"]');
     return x ? x.click() : fermer();
   }
