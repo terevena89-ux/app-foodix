@@ -1369,3 +1369,42 @@ body.pc .vit:hover, body.pc .l-tester .ligne:hover { background: var(--creux); }
 .l-luxe > .vide { grid-column: 1 / -1; }
 .fo-bsc .bsc { flex: 1 1 auto; padding: 0 6px; }
 .vue-z img { margin-bottom: 76px; }  /* la fin du texte passe au-dessus des flèches */
+/* ---------- Astuces (1.7.0) ---------- */
+.ast-f { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.ast-f button { flex: 1 1 auto; height: 32px; padding: 0 6px; border: 0; border-radius: 9px; background: var(--cd); color: var(--c); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.ast-f.l2 button { flex: none; padding: 0 9px; }  /* au-delà de 4 catégories, 2 lignes : rien à étirer */
+.ast-f button.on { background: var(--c); color: var(--carte); }
+.ast { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 7px 0; border: 0; border-bottom: 1px solid var(--trait); background: none; color: var(--encre); text-align: left; }
+.ast:last-child { border-bottom: 0; }
+.ast:active { background: var(--creux); }
+.ast .nm { flex: 1; min-width: 0; }
+.ast b, .ast small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ast b { font-size: 15px; font-weight: 700; }
+.ast small { font-size: 13px; color: var(--discret); }
+.ast.serre { min-height: 40px; padding: 4px 0; }
+.ast-ic { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 11px; background: var(--cd); color: var(--c); }
+.serre .ast-ic { width: 30px; height: 30px; border-radius: 9px; }
+.ast-ic.gr { width: 54px; height: 54px; border-radius: 14px; }
+.ast-ic.gr > .ic { width: 28px; height: 28px; }
+.ast-cat { font-size: 12.5px; font-weight: 800; color: var(--c); white-space: nowrap; }
+.fi-hd .ast-cat { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ast-t { display: flex; align-items: center; gap: 12px; }
+.ast-t .titre-r, .ast-t .saisie { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ast-t .bqf-ic[data-teinte] { background: var(--cd); color: var(--c); }
+.tst[data-ast-id] .notes { font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.tst .ld { align-self: flex-start; max-width: 100%; }
+.tst .pastilles[hidden] { display: none; }
+.chip.cp-ing.seul { padding-right: 12px; }
+.ast-ph { display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--creux); }
+.ast-ph img { display: block; width: 100%; max-height: 180px; object-fit: cover; }
+.ast-b { display: flex; gap: 18px; }
+.bqf .lrd { background: var(--creux); border-radius: 12px; padding-top: 8px; }
+.ac input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--encre); }
+.ac-c { width: 40px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; flex-shrink: 0; }
+.ac-c::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: var(--c); }
+body.pc .l-astuces { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 24px; padding: 2px 18px; }
+body.pc .l-astuces .ast { border-bottom: 1px solid var(--trait); }
+body.pc .l-astuces .vide { grid-column: 1 / -1; }
+body.pc .ast-f { padding: 10px 18px 0; }
+body.pc .ast-f button { flex: none; height: 28px; padding: 0 11px; }
+@media (hover: hover) and (pointer: fine) { .ast:hover { background: var(--creux); } }

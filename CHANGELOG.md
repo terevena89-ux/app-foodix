@@ -1,5 +1,13 @@
 # Foodix — journal des nouveautés
 
+## 1.7.0 — 2026-12-19
+- Astuces : appui long sur Recettes (avec un + pour ajouter tout de suite). Sur PC : une ligne dans la colonne de gauche.
+- Liste avec recherche et filtres par catégorie (Acheter, Cuisiner, Rattraper, Conserver), une couleur par catégorie.
+- Une astuce : titre, texte, catégorie, ingrédients, icône (automatique ou au choix), photo et lien. Seul le titre est obligatoire.
+- Fiche d'un ingrédient : ses astuces à dérouler, en ajouter une ou en relier une existante.
+- Réglages › Astuces : liste détaillée ou titres seuls ; catégories à ajouter, renommer, colorer, déplacer, supprimer.
+- Excel : onglet Astuces, photo comprise (relu à l'import, qui n'en supprime jamais).
+
 ## 1.6.0 — 2026-12-19
 - Appui long sur Recettes : Recettes de luxe, À tester (avec un + pour ajouter tout de suite), Ingrédients, Nouvelle recette. Sur PC : deux lignes dans la colonne de gauche.
 - Recettes de luxe : leur propre écran en grandes cartes. Absentes de la liste normale et jamais tirées au sort, mais on peut les mettre au menu à la main. Interrupteur « Luxe » dans Modifier.
