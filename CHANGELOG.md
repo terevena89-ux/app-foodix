@@ -1,5 +1,13 @@
 # Foodix — journal des nouveautés
 
+## 1.6.0 — 2026-12-19
+- Appui long sur Recettes : Recettes de luxe, À tester (avec un + pour ajouter tout de suite), Ingrédients, Nouvelle recette. Sur PC : deux lignes dans la colonne de gauche.
+- Recettes de luxe : leur propre écran en grandes cartes. Absentes de la liste normale et jamais tirées au sort, mais on peut les mettre au menu à la main. Interrupteur « Luxe » dans Modifier.
+- À tester : photos (5 max), lien, nom, notes, ingrédients, tout est facultatif. Ajout par le +, par Partager › Foodix (Android) ou en collant une image (PC).
+- À tester au menu : si les ingrédients manquent, Foodix les demande ; « Sans courses » ajoute juste le plat.
+- Verdict : Adopter (formulaire prérempli, photos au-dessus ; elles sont effacées une fois la recette enregistrée) ou Poubelle (avec Annuler).
+- Excel : colonne Luxe, onglet À tester avec les photos (relus à l'import).
+
 ## 1.5.1 — 2026-12-19
 - Fiche d'un ingrédient : prix de référence (€/kg, €/L ou €/pièce), marques et variétés (aimé / pas aimé / sans avis, avec une note), note libre. Elle s'ouvre au centre de l'écran.
 - Banque : le prix sous le nom, une petite icône s'il y a des notes.

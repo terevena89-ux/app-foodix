@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.5.1";
+const VERSION = "1.6.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -40,7 +40,7 @@ const NIVEAUX = {
 const COLONNES = [
   ["id", "ID", 30], ["nom", "Nom", 34], ["famille", "Famille", 16], ["variante", "Variante", 14], ["categorie", "Catégorie", 16],
   ["saison", "Saison", 10], ["origine", "Origine", 15], ["preparation", "Préparation", 13],
-  ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"],
+  ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"], ["luxe", "Luxe", 7, "oui"],
   ["prix", "Prix", 7, "niv"], ["difficulte", "Difficulté", 11, "niv"], ["temps", "Temps", 9, "niv"], ["maitrise", "Maîtrise", 13, "niv"],
   ["portions", "Portions", 9, "nombre"], ["ingredients", "Ingrédients", 70, "liste"],
   ["suggeres", "Ingrédients suggérés", 12, "oui"], ["source", "Source", 24], ["page", "Page", 7, "page"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"]
@@ -63,6 +63,9 @@ const S = {
   toujours: [],                           // ancien réglage « Toujours dans la liste » : repris dans la banque au 1er lancement
   banque: [],                             // banque d'ingrédients : seulement ce qui est noté à la main (voir banque())
   bq: { ouvert: false, onglet: "ing", rec: false, placard: false, detail: null, suppr: null, scroll: 0 },  // écran de la banque (voir 4 quater)
+  tests: [], photos: {},                  // à tester (voir 6 ter) ; photos : id -> image
+  sect: null, qs: "",                     // sous-écran de Recettes (null, « luxe » ou « tester ») et sa recherche
+  partage: new URLSearchParams(location.search).has("partage"),   // ouvert par Partager › Foodix
   cp: null,                               // mode Compléter (voir 7 ter)
   idees: "",                              // Réglages › Notes : idées d'amélioration (synchronisées)
   avantImport: null,                      // copie de secours d'avant le dernier import : { quand, mode, recettes, banque }
@@ -195,6 +198,32 @@ function atelierPour(cle, nom, r, apres) {
     effacer: () => { effacerIcone(cle); render(); apres(); toast("Icône par défaut", () => { sauverIcone(cle, avant); render(); apres(); }); } });
 }
 
+// Recettes à tester : un document par fiche, et un par photo (donnees/tests, donnees/photos)
+const collTests = () => collection(db, "users", uid, NOM_APPLI, "donnees", "tests");
+const collPhotos = () => collection(db, "users", uid, NOM_APPLI, "donnees", "photos");
+function sauverDemoTests() { try { localStorage.setItem("fx-demo-tests", JSON.stringify({ tests: S.tests, photos: S.photos })); } catch (e) { toast("Stockage plein"); } }
+function ecrireTest(t) {
+  t.maj = Date.now();
+  if (MODE_DEMO) return sauverDemoTests();
+  setDoc(doc(collTests(), t.id), t).catch(erreurEcriture);
+}
+function ecrirePhoto(id, test, src) {
+  S.photos[id] = src;
+  if (MODE_DEMO) return sauverDemoTests();
+  setDoc(doc(collPhotos(), id), { test, src }).catch(erreurEcriture);
+}
+function effacerPhoto(id) {
+  delete S.photos[id];
+  if (MODE_DEMO) return sauverDemoTests();
+  deleteDoc(doc(collPhotos(), id)).catch(erreurEcriture);
+}
+function effacerTest(t) {
+  S.tests = S.tests.filter(x => x.id !== t.id);
+  (t.photos || []).forEach(effacerPhoto);
+  if (MODE_DEMO) return sauverDemoTests();
+  deleteDoc(doc(collTests(), t.id)).catch(erreurEcriture);
+}
+
 function erreurEcriture(err) { console.error(err); toast("Échec de l’enregistrement"); }
 
 // Enregistre une recette. On n'attend pas la réponse du serveur : hors ligne,
@@ -248,6 +277,7 @@ function demarrerDemo() {
   try { MC.tex = JSON.parse(localStorage.getItem("fx-demo-tex")) || {}; } catch (e) { MC.tex = {}; }
   try { Object.assign(PERSO, JSON.parse(localStorage.getItem("fx-demo-icones")) || {}); } catch (e) { /* rien de gardé */ }
   try { S.avantImport = JSON.parse(localStorage.getItem("fx-demo-avant-import")); } catch (e) { S.avantImport = null; }
+  try { const x = JSON.parse(localStorage.getItem("fx-demo-tests")) || {}; S.tests = x.tests || []; S.photos = x.photos || {}; } catch (e) { /* rien de gardé */ }
   appliquerIcones();
   uid = "demo";
   S.compte = "Mode démo (données sur cet appareil seulement)";
@@ -310,6 +340,14 @@ function ecouter() {
     const recu = {};
     snap.docs.forEach(d => { const x = d.data(); if (x.cle && estImage(x.src)) recu[x.cle] = x; });
     if (JSON.stringify(recu) !== JSON.stringify(PERSO)) { Object.keys(PERSO).forEach(k => delete PERSO[k]); Object.assign(PERSO, recu); rerendre(); }
+  }, err => console.error(err)));
+  arrets.push(onSnapshot(collTests(), snap => {
+    const recu = snap.docs.map(d => d.data()).map(t => t.mini && !estImage(t.mini) ? Object.assign(t, { mini: "" }) : t);
+    if (stable(recu) !== stable(S.tests)) { S.tests = recu; rerendre(); }
+  }, err => console.error(err)));
+  arrets.push(onSnapshot(collPhotos(), snap => {
+    snap.docChanges().forEach(c => { if (c.type === "removed") delete S.photos[c.doc.id]; else if (estImage(c.doc.data().src)) S.photos[c.doc.id] = c.doc.data().src; });
+    if (testOuvert()) rerendre();
   }, err => console.error(err)));
   arrets.push(onSnapshot(refAvantImport(), snap => { S.avantImport = snap.exists() ? snap.data() : null; }, err => console.error(err)));
 }
@@ -386,7 +424,7 @@ const idDe = nom => norm(nom).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") 
 // Nouvelle recette : suffixe au hasard, sinon deux « Tarte » créées hors ligne sur deux appareils prenaient le même id (la 2e écrasait la 1re)
 function nouvelId(nom) {
   let id;
-  do id = idDe(nom) + "-" + Math.random().toString(36).slice(2, 6); while (S.recettes.some(x => x.id === id));
+  do id = idDe(nom) + "-" + Math.random().toString(36).slice(2, 6); while (S.recettes.some(x => x.id === id) || S.tests.some(x => x.id === id));
   return id;
 }
 // « Annuler » : repartir de la liste du moment (une synchro a pu remplacer l'objet gardé dans la fonction)
@@ -476,6 +514,7 @@ function rerendre() {
   if (!S.pret) return;
   const a = document.activeElement;
   if (a && a.id === "q") { majListe(); renderPanneau(); return; }
+  if (a && a.id === "q-sect") { majSect(); renderPanneau(); return; }
   render();
   // la fiche ouverte suit les changements (mais on ne touche jamais au formulaire en cours de saisie)
   if ($("#modal").dataset.recette && !$("#modal").dataset.form) {
@@ -483,21 +522,25 @@ function rerendre() {
     ouvrirFiche($("#modal").dataset.recette);
     const f = $("#modal .fiche"); if (f) { f.style.animation = "none"; f.parentElement.style.animation = "none"; f.scrollTop = haut; }
   }
+  const tst = testOuvert();
+  if (tst && !$("#te-ings")) { const haut = $("#modal .fiche").scrollTop; ouvrirTest(tst.id); const f = $("#modal .fiche"); f.style.animation = "none"; f.parentElement.style.animation = "none"; f.scrollTop = haut; }
   if (S.bq.ouvert) majBanque();
   if ($("#cp-ecran")) majCp(false);  // venu de l'autre appareil : pas pendant qu'on tape
 }
 
 function render() {
+  if (S.partage && S.pret) return prendrePartage();
   if (estPC()) { renderCote(); renderRecettes(); renderPanneau(); majCadre(); return; }
   const m = menuEnCours();
   const titres = {
     menu: ["Menu", ""],
     courses: ["Liste de courses", m ? "du " + new Date(m.cree).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : ""],
-    recettes: ["Recettes", S.recettes.length ? S.recettes.length + " recette" + (S.recettes.length > 1 ? "s" : "") : ""]
+    recettes: S.sect ? [TITRES_SECT[S.sect], ""] : ["Recettes", courantes().length ? courantes().length + " recette" + (courantes().length > 1 ? "s" : "") : ""]
   };
   const [titre, sous] = titres[S.onglet];
   $("#titre").textContent = titre;
   $("#sub").textContent = sous;
+  $("#hd-retour").hidden = !(S.sect && S.onglet === "recettes");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.onglet));
   placerIndicateur();
   if (S.onglet === "recettes") renderRecettes();
@@ -559,16 +602,18 @@ new MutationObserver(majCadre).observe($("#modal"), { childList: true, attribute
 function renderCote() {
   if (!estPC()) return;
   const cats = {};
-  S.recettes.forEach(r => { if (r.categorie) cats[r.categorie] = (cats[r.categorie] || 0) + 1; });
+  courantes().forEach(r => { if (r.categorie) cats[r.categorie] = (cats[r.categorie] || 0) + 1; });
   const nav = (act, ic, txt, on, n = "") => `<button class="nav ${on ? "on" : ""}" data-act="${act}">${icone(ic)}<span>${txt}</span>${n !== "" ? `<b>${n}</b>` : ""}</button>`;
   $("#cote").innerHTML = `<div class="logo"><img src="icones/icone.svg" width="22" height="22" alt="">Foodix</div>
-    ${nav("pc-recettes", "book", "Recettes", !S.bq.ouvert && !S.f.cats.length, S.recettes.length)}
+    ${nav("pc-recettes", "book", "Recettes", !S.bq.ouvert && !S.sect && !S.f.cats.length, courantes().length)}
+    ${nav("pc-luxe", "couronne", "Luxe", !S.bq.ouvert && S.sect === "luxe")}
+    ${nav("pc-tester", "fiole", "À tester", !S.bq.ouvert && S.sect === "tester")}
     ${nav("pc-menu", "cal", "Menu", panneauOuvert && S.ponglet === "menu")}
     ${nav("pc-courses", "cart", "Liste de courses", panneauOuvert && S.ponglet === "courses")}
     ${nav("banque", "carrot", "Banque", S.bq.ouvert)}
     <div class="groupe">Catégories</div>
     ${Object.keys(cats).sort((a, b) => a.localeCompare(b, "fr")).map(c =>
-      `<button class="nav ${!S.bq.ouvert && S.f.cats.length === 1 && S.f.cats[0] === c ? "on" : ""}" data-cat="${esc(c)}"><span>${esc(c)}</span><b>${cats[c]}</b></button>`).join("")}
+      `<button class="nav ${!S.bq.ouvert && !S.sect && S.f.cats.length === 1 && S.f.cats[0] === c ? "on" : ""}" data-cat="${esc(c)}"><span>${esc(c)}</span><b>${cats[c]}</b></button>`).join("")}
     <button class="nav bas" data-act="reglages">${icone("gear")}<span>Réglages</span></button>`;
 }
 
@@ -619,7 +664,7 @@ appliquerPC();
 // La liste de courses en cours = la dernière de S.menus ; celle d'avant = l'archive (« Liste précédente »).
 const menuEnCours = () => S.menus[S.menus.length - 1] || null;
 const listeArchive = () => S.menus.length > 1 ? S.menus[S.menus.length - 2] : null;
-const recette = id => S.recettes.find(r => r.id === id);
+const recette = id => S.recettes.find(r => r.id === id) || commeRecette(testDe(id));   // à tester compris : elles peuvent être au menu
 // Compte affiché : sans les propositions dont la recette a été supprimée (ailleurs, ou avant 1.2.2)
 const nbPropo = () => S.propo.repas.filter(p => recette(p.id)).length;
 const estPlat = r => /plat complet|principal/.test(norm(r.categorie));
@@ -684,7 +729,8 @@ const estAssemble = r => !!r && (r.assemble || (ingsSeuls(r).length > 1 && ingsS
 // Les accompagnements d'un plat du menu ou de la liste : un seul tiré au sort (side), ou plusieurs choisis en l'assemblant (sides)
 const accompsDe = x => x.sides && x.sides.length ? x.sides : x.side ? [x.side] : [];
 // Familles (variantes) : des recettes qui sont des versions du même plat (Burger bœuf / végé / poulet), même « famille »
-const familleDe = r => r && r.famille ? S.recettes.filter(x => norm(x.famille) === norm(r.famille)).sort((a, b) => (a.variante || a.nom).localeCompare(b.variante || b.nom, "fr")) : (r ? [r] : []);
+const famToutes = r => r && r.famille ? S.recettes.filter(x => norm(x.famille) === norm(r.famille)).sort((a, b) => (a.variante || a.nom).localeCompare(b.variante || b.nom, "fr")) : (r ? [r] : []);
+const familleDe = famToutes;
 const cleFamille = r => r.famille ? "f:" + norm(r.famille) : r.id;
 const estAccomp = r => /accompagnement/.test(norm(r.categorie));
 const estMezze = r => /mezze|apero/.test(norm(r.categorie));
@@ -698,7 +744,7 @@ const accompsPris = () => [...S.propo.repas, ...((menuEnCours() || {}).repas || 
 // Les plats que le tirage peut proposer (de saison, et selon Végé / Rapide)
 function candidats() {
   const p = S.prefs;
-  return S.recettes.filter(r => estPlat(r) && deSaison(r) && (!p.vege || r.vege) && (!p.rapide || !r.temps || r.temps <= 1));
+  return courantes().filter(r => estPlat(r) && deSaison(r) && (!p.vege || r.vege) && (!p.rapide || !r.temps || r.temps <= 1));
 }
 // Plats des listes récentes (en cours, précédente, et les 2 d'avant gardées dans S.histo) : ils sortiront moins souvent
 function recents() {
@@ -734,13 +780,13 @@ function tirerPlat(deja = platsPris()) {
 }
 // Un accompagnement de saison (favoris ×2), différent de ceux déjà pris
 function tirerAccomp(exclus = []) {
-  const r = tirer(S.recettes.filter(x => estAccomp(x) && deSaison(x) && !exclus.includes(x.id)), x => x.favori ? 2 : 1);
+  const r = tirer(courantes().filter(x => estAccomp(x) && deSaison(x) && !exclus.includes(x.id)), x => x.favori ? 2 : 1);
   return r ? r.id : null;
 }
 // Une proposition : { id: recette, side: accompagnement ou null }
 // Suggestions préférées du plat (étoile dans Assembler) : l'une d'elles, sinon un accompagnement au hasard
 function tirerPrefere(r) {
-  const l = (r.preferes || []).filter(id => { const a = recette(id); return a && !estBase(a); });
+  const l = (r.preferes || []).filter(id => { const a = recette(id); return a && !estBase(a) && !a.luxe; });
   return l.length ? l[Math.floor(Math.random() * l.length)] : null;
 }
 const nouveauRepas = r => ({ id: r.id, side: veutAccomp(r) ? (tirerPrefere(r) || tirerAccomp(accompsPris())) : null });
@@ -947,7 +993,7 @@ function majAjoutRes() {
   el.innerHTML = `<div class="repas ${cascade ? "cascade" : ""}">${S.propo.repas.map((x, i) => {
     const r = recette(x.id); if (!r) return "";
     const ok = platDansListe(x.id);
-    const fam = ok ? [] : familleDe(r).filter(v => !S.prefs.vege || v.vege);
+    const fam = ok ? [] : familleDe(r).filter(v => !v.luxe && (!S.prefs.vege || v.vege));
     const vars = fam.length > 1 ? `<span class="vars">${fam.map(v => `<button class="chip ${v.id === r.id ? "on" : ""}" data-var-propo="${i}" data-v="${esc(v.id)}">${esc(v.variante || v.nom)}</button>`).join("")}</span>` : "";
     return `<div class="rp propo ${vars ? "a-vars" : ""}" style="--i:${i}"><span class="rp-btn">${infosRepas(r, x)}</span>${vars}
       ${ok ? btnOk() : `<button class="ib nu" data-act="aj-retirer" data-i="${i}" aria-label="Tirer un autre plat">${icone("refresh")}</button>
@@ -1958,7 +2004,7 @@ const NIV_F = { prix: "prix", temps: "temps", diff: "difficulte" };
 const nbFiltres = () => FAMILLES_F.reduce((n, [k]) => n + (S.f[k] || []).length, 0);
 function filtrees() {
   const f = S.f, q = norm(f.q);
-  return S.recettes.filter(r =>
+  return courantes().filter(r =>
     (!q || norm([r.nom, r.famille, r.origine, ingsSeuls(r).join(" ")].join(" ")).includes(q)) &&
     FAMILLES_F.every(([k, , , val]) => !(f[k] || []).length || f[k].includes(val(r))) &&
     (!f.fav || r.favori) && (!f.vege || r.vege) && (!f.saison || deSaison(r)) &&
@@ -1967,6 +2013,7 @@ function filtrees() {
 }
 
 function renderRecettes() {
+  if (S.sect) return renderSect();
   if (!S.recettes.length) {
     $("#main").innerHTML = `<div class="vide">Aucune recette pour l’instant.<div class="pied2" style="justify-content:center;margin-top:14px">
       <button class="btn" data-act="reglages">Importer un fichier Excel</button><button class="btn pri" data-act="nouvelle">${icone("plus")}Ajouter</button></div>
@@ -2038,7 +2085,8 @@ function ouvrirOrdreCats() {
 // Une famille = une seule ligne (« Burger · Bœuf, Végé, Poulet »), sur la 1re variante qui passe les filtres.
 // Les bases (sous-recettes) sont rangées à part, en bas.
 function majListe() {
-  const l0 = filtrees();
+  if (S.sect) return majSect();
+  const l0 = filtrees(), familleDe = r => famToutes(r).filter(x => !x.luxe);   // une variante de luxe ne se montre pas ici
   const vues = new Set(), l = S.regroupe ? l0.filter(r => { const k = cleFamille(r); if (vues.has(k)) return false; vues.add(k); return true; }) : l0;
   const nomDe = r => { const fam = S.regroupe ? familleDe(r) : [r]; return fam.length > 1 ? r.famille : r.nom; };
   const icones = r => { const fam = S.regroupe ? familleDe(r) : [r];
@@ -2091,7 +2139,7 @@ function majListe() {
 // Une famille regroupée dans la liste : on choisit la variante à ouvrir
 function ouvrirChoixVariante(cle) {
   const r0 = S.recettes.find(r => cleFamille(r) === cle); if (!r0) return;
-  const fam = familleDe(r0), md = $("#modal");
+  const fam = familleDe(r0).filter(x => !x.luxe), md = $("#modal");
   ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm"].forEach(k => delete md.dataset[k]);
   md.dataset.vc = "1";
   md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche vc" role="dialog" aria-label="${esc(r0.famille)}">
@@ -2107,7 +2155,7 @@ function ouvrirFiltres() {
   const libelle = (k, v) => NIV_F[k] ? NIVEAUX[NIV_F[k]][v - 1] : v;
   const fam = ([k, titre, teinte, val]) => {
     const nb = new Map();
-    S.recettes.forEach(r => { const v = val(r); if (v != null && v !== "") nb.set(v, (nb.get(v) || 0) + 1); });
+    courantes().forEach(r => { const v = val(r); if (v != null && v !== "") nb.set(v, (nb.get(v) || 0) + 1); });
     let vals = [...nb.keys()];
     if (NIV_F[k]) vals.sort((a, b) => a - b);
     else if (k === "saisons") vals = ["Été", "Hiver", "Toute l'année", ...vals.filter(v => !["Été", "Hiver", "Toute l'année"].includes(v))].filter(v => nb.has(v));
@@ -2298,7 +2346,7 @@ document.addEventListener("keydown", e => {
 
 function ouvrirFiche(id) {
   const r = S.recettes.find(x => x.id === id);
-  if (!r) return fermer();
+  if (!r) return testDe(id) ? ouvrirTest(id) : fermer();
   // Catégorie puis les 3 étiquettes sur une ligne ; saison (Été / Hiver seulement), origine, préparation en texte coloré dessous
   const etiq = ETIQUETTES.filter(([k]) => r[k]).map(([k, i, t]) => `<span class="fe" data-teinte="${k}">${icone(i)}<span>${t}</span></span>`).join("");
   const s2 = [/^ete$/.test(norm(r.saison)) ? `<span class="ft ete">${icone("sun")}Été</span>` : /^hiver$/.test(norm(r.saison)) ? `<span class="ft hiver">${icone("flocon")}Hiver</span>` : "",
@@ -2667,7 +2715,7 @@ function clicLd(t) {
 const TEINTES = { categorie: "neutre", saison: "ambre", origine: "bleu", preparation: "prune" };
 const NOMS_TAG = { categorie: "Catégorie", saison: "Saison", origine: "Origine", preparation: "Préparation" };
 const NOUV_TAG = { categorie: "Nouvelle catégorie", origine: "Nouvelle origine", preparation: "Nouvelle préparation" };
-const ETIQUETTES = [["vege", "leaf", "Végé"], ["prep", "box", "Lunchbox"], ["date", "glass", "Invités"]];
+const ETIQUETTES = [["vege", "leaf", "Végé"], ["prep", "box", "Lunchbox"], ["date", "glass", "Invités"], ["luxe", "couronne", "Luxe"]];
 
 /* ---------- 6 bis. Formulaire (ajouter, modifier, dupliquer) ---------- */
 // Le formulaire travaille sur un brouillon : rien n'est enregistré avant « Enregistrer ».
@@ -2928,7 +2976,10 @@ function enregistrer() {
   aConfirmer = null;
   if (!r.id) {
     // Nouvelle recette : identifiant tiré du nom, sans doublon
-    r.id = nouvelId(r.nom);
+    const test = r.deTest && testDe(r.deTest);
+    r.id = test ? test.id : nouvelId(r.nom);
+    delete r.deTest;
+    if (test) effacerTest(test);   // fiche et photos : recopiées, elles partent
     S.recettes.push(r);
   } else {
     S.recettes = S.recettes.map(x => x.id === r.id ? r : x);
@@ -2952,6 +3003,7 @@ function enregistrer() {
 function nouvelle(nom = "") {
   ouvrirFormulaire({ nom, categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, portions: 2, ingredients: [], ingredientsSource: "app" }, "Nouvelle recette");
 }
+const nouvelleLuxe = () => ouvrirFormulaire({ nom: "", categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, luxe: true, portions: 2, ingredients: [], ingredientsSource: "app" }, "Nouvelle recette");
 function modifier() {
   const r = S.recettes.find(x => x.id === $("#modal").dataset.recette);
   if (r) ouvrirFormulaire(JSON.parse(JSON.stringify(r)), "Modifier");
@@ -3059,6 +3111,320 @@ function rendreTriable(conteneur, selecteur, zoneDefile) {
     document.addEventListener("pointerup", lacher);
     document.addEventListener("pointercancel", lacher);
   });
+}
+
+/* ---------- 6 ter. Recettes de luxe et À tester (1.6.0) ----------
+   Luxe : une vraie recette avec r.luxe ; absente de la liste normale et du tirage.
+   À tester : S.tests, rangé à part de S.recettes, pour que banque, tirage, filtres et variantes l'ignorent d'office.
+   Adopter crée la recette avec le MÊME identifiant : les menus qui la citent continuent de marcher. */
+const courantes = () => S.recettes.filter(r => !r.luxe);
+const testDe = id => S.tests.find(t => t.id === id);
+const hoteDe = l => { try { return new URL(l).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+const titreTest = t => t.nom || (t.notes || "").split("\n")[0].trim().slice(0, 60) || hoteDe(t.lien) || "Sans nom";
+const commeRecette = t => t && Object.assign({}, t, { nom: titreTest(t), categorie: "", ingredients: t.ingredients || [], portions: t.portions || 2 });
+const photosDe = t => (t.photos || []).map(id => S.photos[id]).filter(Boolean);
+const MAX_PHOTOS = 5;
+const idPhoto = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function ouvrirSect(k) {
+  if (S.bq.ouvert) fermerBanque();
+  S.sect = k; S.qs = "";
+  if (!estPC() && S.onglet !== "recettes") { S.onglet = "recettes"; ecrireLocal("fx-onglet", "recettes"); }
+  render(); window.scrollTo(0, 0); $("#main").scrollTop = 0;
+}
+function fermerSect() { S.sect = null; render(); window.scrollTo(0, 0); }
+const TITRES_SECT = { luxe: "Recettes de luxe", tester: "À tester" };
+function renderSect() {
+  const plus = S.sect === "luxe" ? ["nouvelle-luxe", "Ajouter une recette de luxe"] : ["test-nouveau", "Ajouter une recette à tester"];
+  const cherche = `<label class="cherche">${icone("search")}<input id="q-sect" type="search" placeholder="Chercher…" value="${esc(S.qs)}" autocomplete="off" enterkeyhint="search"></label>`;
+  $("#main").innerHTML = (estPC()
+    ? `<div class="pc-tete"><h1>${TITRES_SECT[S.sect]}</h1>${cherche}<span class="spacer"></span>
+      <button class="btn ${panneauOuvert ? "on" : ""}" data-act="panneau">${icone("cart")}Liste</button>
+      <button class="btn pri" data-act="${plus[0]}">${icone("plus")}Recette</button></div>`
+    : `<div class="srow">${cherche}<button class="fab" data-act="${plus[0]}" aria-label="${plus[1]}">${icone("plus")}</button></div>`) + `<div id="liste" class="l-${S.sect}"></div>`;
+  majSect();
+}
+function majSect() {
+  const q = norm(S.qs.trim()), el = $("#liste"); if (!el) return;
+  if (S.sect === "luxe") {
+    el.innerHTML = S.recettes.filter(r => r.luxe && (!q || norm([r.nom, r.famille, ingsSeuls(r).join(" ")].join(" ")).includes(q))).sort(parNom).map(r =>
+      `<button class="vit" data-fiche="${esc(r.id)}">${dishImg(r, 48)}<span class="txt"><b>${esc(r.nom)}</b><span>${esc([r.categorie, r.temps ? NIVEAUX.temps[r.temps - 1] : ""].filter(Boolean).join(" · "))}</span></span>
+        <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}</span></button>`).join("")
+      || `<div class="vide">${q ? "Aucune recette ne correspond." : "Aucune recette de luxe."}</div>`;
+  } else {
+    const sous = t => [(t.photos || []).length ? "Photo" : "", titreTest(t) === hoteDe(t.lien) ? "Lien" : hoteDe(t.lien)].filter(Boolean).join(" · ") || "Note";
+    el.innerHTML = S.tests.filter(t => !q || norm([titreTest(t), t.notes, t.lien, (t.ingredients || []).join(" ")].join(" ")).includes(q)).sort((a, b) => b.cree - a.cree).map(t =>
+      `<button class="ligne" data-test="${esc(t.id)}"><span class="vi">${t.mini ? `<img src="${t.mini}" alt="">` : icone(t.lien ? "link" : "note")}</span>
+        <span class="nm">${esc(titreTest(t))}<small>${esc(sous(t))}</small></span>${platDansListe(t.id) ? `<span class="ri">${icone("cart", "acc")}</span>` : ""}</button>`).join("")
+      || `<div class="vide">${q ? "Rien ne correspond." : "Rien à tester pour l’instant."}</div>`;
+  }
+  majCadre();
+}
+
+// --- Photos : réduites, une par document (limite Firestore : 1 Mo) ---
+// On limite surtout la LARGEUR : une capture longue réduite par son plus grand côté deviendrait illisible.
+async function reduirePhoto(fichier) {
+  const bmp = await createImageBitmap(fichier, { imageOrientation: "from-image" });
+  let larg = 900, qual = .74, out = "";
+  for (let i = 0; i < 8; i++) {
+    const r = Math.min(1, larg / bmp.width, 4200 / bmp.height), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * r)); c.height = Math.max(1, Math.round(bmp.height * r));
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    out = c.toDataURL("image/jpeg", qual);
+    if (out.length < 420000) break;
+    if (qual > .55) qual -= .1; else larg *= .85;
+  }
+  if (bmp.close) bmp.close();
+  return out;
+}
+// Vignette de la liste : le haut de la 1re photo, en carré
+const vignette = src => new Promise(ok => {
+  const im = new Image();
+  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 96; const s = Math.min(im.width, im.height);
+    c.getContext("2d").drawImage(im, (im.width - s) / 2, 0, s, s, 0, 0, 96, 96); ok(c.toDataURL("image/jpeg", .7)); };
+  im.onerror = () => ok(""); im.src = src;
+});
+
+// --- Fenêtres ---
+const modalTest = (titre, boutons, corps, attrs = "") => {
+  const md = $("#modal");
+  ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc"].forEach(k => delete md.dataset[k]);
+  md.innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche tst" style="--h75:${Math.round(hautMax * .75)}px" role="dialog" aria-label="${esc(titre)}" ${attrs}>
+    <div class="fi-hd">${boutons}<button class="ib rou" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>${corps}</div></div>`;
+};
+const bandePhotos = srcs => srcs.length ? `<div class="ens">${srcs.map((s, i) => `<button type="button" class="vi" data-voir-photo="${i}" aria-label="Agrandir la photo"><img src="${s}" alt=""></button>`).join("")}</div>` : "";
+function ouvrirTest(id) {
+  const t = testDe(id); if (!t) return fermer();
+  const ings = t.ingredients || [], nom = titreTest(t);
+  te = null;
+  modalTest(nom, `<h2 class="titre-r">${esc(nom)}</h2><button class="ib" data-act="test-modifier" aria-label="Modifier">${icone("pen")}</button>`,
+    `${bandePhotos(photosDe(t))}
+    ${/^https?:\/\//.test(t.lien || "") ? `<a class="lien" href="${esc(t.lien)}" target="_blank" rel="noopener">${icone("link")}${esc(hoteDe(t.lien))}</a>` : ""}
+    ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ""}
+    ${ings.length ? `<div class="h4">Ingrédients <i>pour ${t.portions || 2}</i></div><ul class="ings">${ings.map(x => `<li>${imgIng(x, 18)}<span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
+    ${platDansListe(id) ? `<button class="btn" disabled>${icone("check")}Dans la liste</button>` : `<button class="btn" data-act="test-menu">${icone("cal")}Mettre au menu</button>`}
+    <div class="gros"><button class="btn rou" data-act="test-poubelle">${icone("trash")}Poubelle</button><button class="btn pri" data-act="test-adopter">${icone("check")}Adopter</button></div>`, `data-test-id="${esc(id)}"`);
+}
+const testOuvert = () => { const f = $("#modal .fiche[data-test-id]"); return f ? testDe(f.dataset.testId) : null; };
+
+// Brouillon en cours (ajout ou modification) : { id, photos: [{ id, src, neuve }], enCours, depart }
+let te = null;
+const choixPers = n => `<span class="fo-portions"><span>pour</span><button type="button" data-act="te-pers" data-v="-1" aria-label="Moins">−</button><b id="te-pers">${n}</b><button type="button" data-act="te-pers" data-v="1" aria-label="Plus">+</button></span>`;
+const caseIngs = (l, n) => `<div><div class="fo-sec-t">Ingrédients${choixPers(n)}</div><textarea class="saisie" id="te-ings" rows="4" placeholder="Un par ligne" aria-label="Ingrédients, un par ligne">${esc(l.join("\n"))}</textarea></div>`;
+const lignesIngs = () => $("#te-ings") ? $("#te-ings").value.split(/[\n;]+/).map(x => x.trim()).filter(Boolean) : [];
+function editerTest(t = {}, photos = []) {
+  te = { id: t.id || null, photos: t.id ? (t.photos || []).map(id => ({ id, src: S.photos[id] || "" })) : [], enCours: 0 };
+  const ings = t.ingredients || [];
+  modalTest(t.id ? "Modifier" : "À tester", `<button class="ib vert" data-act="test-garder" aria-label="Enregistrer">${icone("disquette")}</button><h2 class="titre-r">${t.id ? "Modifier" : "À tester"}</h2>`,
+    `<div class="ens" id="te-photos"></div>
+    <input class="saisie" id="te-nom" placeholder="Nom" aria-label="Nom" value="${esc(t.nom)}">
+    <input class="saisie" id="te-lien" type="url" inputmode="url" placeholder="Lien" aria-label="Lien" value="${esc(t.lien)}">
+    <textarea class="saisie" id="te-notes" rows="3" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
+    <div id="te-zone">${ings.length ? caseIngs(ings, t.portions || 2) : `<button type="button" class="btn ajout" data-act="te-ings">${icone("carrot")}Ingrédients</button>`}</div>`, "data-test-form");
+  majPhotosTest();
+  // un ajout prérempli (partage, collage) compte déjà comme modifié
+  te.depart = t.id || !(photos.length || t.lien || t.notes || t.nom) ? empreinteTest() : "";
+  if (photos.length) ajouterPhotosTest(photos);
+}
+const lireTest = () => ({ nom: $("#te-nom").value.trim(), lien: $("#te-lien").value.trim(), notes: $("#te-notes").value.trim(), ingredients: lignesIngs() });
+const empreinteTest = () => JSON.stringify([lireTest(), te.photos.map(p => p.id), lignesIngs().length ? $("#te-pers").textContent : ""]);
+const testModifie = () => !!(te && $("#modal [data-test-form]") && (te.enCours || empreinteTest() !== te.depart));
+const demanderTest = () => GardeFiche.demander().then(r => { if (r === "enregistrer") garderTest(); else if (r === "jeter") { te = null; fermer(); } });
+function majPhotosTest() {
+  $("#te-photos").innerHTML = te.photos.map((p, i) => `<span class="vi">${p.src ? `<img src="${p.src}" alt="">` : icone("photo")}<button type="button" data-te-retirer="${i}" aria-label="Retirer la photo">${icone("x")}</button></span>`).join("")
+    + (te.enCours ? `<span class="vi charge">${icone("photo")}</span>` : "")
+    + (te.photos.length < MAX_PHOTOS ? `<label class="vi aj" aria-label="Ajouter une photo">${icone("photo")}<input type="file" id="te-fichier" accept="image/*" multiple hidden></label>` : "");
+}
+async function ajouterPhotosTest(fichiers) {
+  const moi = te; if (!moi) return;
+  if (moi.enCours) return toast("Photo en préparation…");
+  const place = MAX_PHOTOS - moi.photos.length, l = [...fichiers].slice(0, place);
+  if (fichiers.length > place) toast(MAX_PHOTOS + " photos maximum");
+  if (!l.length) return;
+  moi.enCours = 1; majPhotosTest();
+  for (const f of l) {
+    try { moi.photos.push({ id: idPhoto(), src: await reduirePhoto(f), neuve: true }); }
+    catch (e) { console.error(e); toast("Photo illisible"); }
+  }
+  moi.enCours = 0;
+  if (te === moi && $("#te-photos")) majPhotosTest();
+}
+let gardeEnCours = false;
+async function garderTest() {
+  if (!te || gardeEnCours) return;
+  if (te.enCours) return toast("Photo en préparation…");
+  const c = lireTest(), moi = te, avant = moi.id ? testDe(moi.id) : null;
+  if (c.lien && !/^https?:\/\//i.test(c.lien)) c.lien = "https://" + c.lien;
+  if (!moi.photos.length && !c.nom && !c.lien && !c.notes && !c.ingredients.length) return toast("Ajoute une photo, un lien ou un mot");
+  const t = { id: moi.id || nouvelId(c.nom || "test"), cree: avant ? avant.cree : Date.now(), photos: moi.photos.map(p => p.id) };
+  ["nom", "lien", "notes"].forEach(k => { if (c[k]) t[k] = c[k]; });
+  if (c.ingredients.length) { t.ingredients = c.ingredients; t.portions = +$("#te-pers").textContent || 2; }
+  const un = moi.photos[0], dejaMini = un && avant && (avant.photos || [])[0] === un.id ? avant.mini : "";
+  gardeEnCours = true;
+  const mini = dejaMini || (un && un.src ? await vignette(un.src) : "");
+  gardeEnCours = false;
+  if (mini) t.mini = mini;
+  moi.photos.filter(p => p.neuve).forEach(p => ecrirePhoto(p.id, t.id, p.src));
+  if (avant) (avant.photos || []).filter(id => !t.photos.includes(id)).forEach(effacerPhoto);
+  S.tests = [...S.tests.filter(x => x.id !== t.id), t];
+  ecrireTest(t); te = null; vibrer("ajout"); fermer(); render();
+  if (avant) ouvrirTest(t.id);
+  toast("Enregistré");
+}
+function poubelleTest() {
+  const t = testOuvert(); if (!t) return;
+  const photos = (t.photos || []).map(id => [id, S.photos[id]]).filter(p => p[1]);
+  effacerTest(t); vibrer("retire"); fermer(); render();
+  toast("À la poubelle", () => { photos.forEach(([id, src]) => ecrirePhoto(id, t.id, src)); S.tests.push(t); ecrireTest(t); render(); });
+}
+// Au menu : sans ingrédients, on les demande d'abord (gardés dans la fiche) ; « Sans courses » = juste le plat
+function testAuMenu() {
+  const t = testOuvert(); if (!t) return;
+  if ((t.ingredients || []).length) return poserTest(t.id);
+  modalTest("Quels ingrédients ?", `<h2 class="titre-r">Quels ingrédients ?</h2>`,
+    `${bandePhotos(photosDe(t))}${caseIngs([], S.prefs.pers)}
+    <div class="pied2"><button class="btn" data-act="test-sans">Sans courses</button><button class="btn pri" data-act="test-avec">Au menu</button></div>`, `data-test-id="${esc(t.id)}"`);
+  $("#te-ings").focus();
+}
+function poserTest(id) {
+  const x = { id, side: null };
+  demanderBases([x], () => {
+    const m = listeEnCours(), r = repasListe(x);
+    m.repas.push(r); vibrer("ajout"); ecrireMenu(m); fermer(); render();
+    toast("Ajouté au menu", () => { ecrireMenu(enleverRepas(m, [r])); render(); });
+  }, true);
+}
+function testAvec() {
+  const t = testOuvert(), l = lignesIngs(); if (!t) return;
+  if (!l.length) { toast("Aucun ingrédient"); return $("#te-ings").focus(); }
+  t.ingredients = l; t.portions = +$("#te-pers").textContent || 2; ecrireTest(t);
+  poserTest(t.id);
+}
+// Adopter : le formulaire normal, prérempli, photos au-dessus. La fiche et ses photos partent à l'enregistrement (voir enregistrer())
+function adopterTest() {
+  const t = testOuvert(); if (!t) return;
+  const b = { nom: t.nom || "", categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, portions: t.portions || 2, ingredients: (t.ingredients || []).slice(), ingredientsSource: "app", deTest: t.id };
+  if (t.lien) b.lien = t.lien;
+  if (t.notes) b.notes = t.notes;
+  ouvrirFormulaire(b, "Adopter la recette");
+  const ph = photosDe(t);
+  if (ph.length) { const d = document.createElement("div"); d.className = "fo-photos"; d.innerHTML = ph.map((s, i) => `<img src="${s}" alt="" data-voir-photo="${i}">`).join(""); $(".fo-hd").after(d); }
+}
+
+// --- Photo en grand : toucher agrandit (le pincement est bloqué dans l'appli) ---
+let vue = null;
+function voirPhotos(srcs, i) { vue = { srcs, i }; const d = document.createElement("div"); d.id = "vue-photo"; document.body.appendChild(d); majVue(); }
+function majVue() {
+  const n = vue.srcs.length;
+  $("#vue-photo").innerHTML = `<div class="vue-z"><img src="${vue.srcs[vue.i]}" alt="Photo de la recette"></div><button class="ib vue-x" data-vue="x" aria-label="Fermer">${icone("x")}</button>
+    ${n > 1 ? `<button class="ib vue-g" data-vue="-1" aria-label="Photo précédente">${icone("left")}</button><button class="ib vue-d" data-vue="1" aria-label="Photo suivante">${icone("right")}</button>` : ""}`;
+}
+function fermerVue() { const v = $("#vue-photo"); if (v) v.remove(); vue = null; }
+// true si le clic a été traité
+function clicTests(t) {
+  if (t.closest("#vue-photo")) {
+    const b = t.closest("[data-vue]");
+    if (b) { if (b.dataset.vue === "x") fermerVue(); else { vue.i = (vue.i + +b.dataset.vue + vue.srcs.length) % vue.srcs.length; majVue(); } }
+    else if (t.tagName === "IMG") t.parentNode.classList.toggle("gros");
+    else fermerVue();
+    return true;
+  }
+  const v = t.closest("[data-voir-photo]");
+  if (v) { voirPhotos([...v.parentNode.querySelectorAll("img")].map(i => i.src), +v.dataset.voirPhoto); return true; }
+  const x = t.closest("[data-te-retirer]");
+  if (x) { te.photos.splice(+x.dataset.teRetirer, 1); vibrer("retire"); majPhotosTest(); return true; }
+  const l = t.closest("[data-test]");
+  if (l) { ouvrirTest(l.dataset.test); return true; }
+  return false;
+}
+// Coller une image (PC) : dans la fiche ouverte, ou depuis l'écran À tester pour en créer une
+document.addEventListener("paste", e => {
+  const im = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith("image/"));
+  if (!im.length || atelierOuvert()) return;
+  if ($("#modal [data-test-form]")) { e.preventDefault(); ajouterPhotosTest(im); }
+  else if (S.sect === "tester" && !$("#modal").innerHTML && !S.bq.ouvert) { e.preventDefault(); editerTest({}, im); }
+});
+
+// --- Partager › Foodix (Android) : sw.js range l'envoi dans le cache « foodix-partage », puis ouvre ./?partage=1 ---
+async function prendrePartage() {
+  S.partage = false;
+  const u = new URL(location.href); u.searchParams.delete("partage"); history.replaceState(history.state, "", u);
+  S.sect = "tester"; S.onglet = "recettes"; render();
+  try {
+    const c = await caches.open("foodix-partage"), rep = await c.match("infos"); if (!rep) return;
+    const d = await rep.json(), photos = [];
+    for (let i = 0; i < d.n; i++) { const p = await c.match("photo-" + i); if (p) photos.push(await p.blob()); }
+    await caches.delete("foodix-partage");
+    editerTest(lirePartage(d), photos);
+  } catch (e) { console.error(e); toast("Partage illisible"); }
+}
+// Instagram et d'autres glissent le lien dans le texte
+function lirePartage({ title = "", text = "", url = "" }) {
+  const m = /https?:\/\/\S+/.exec(url || text), t = {};
+  let lien = m ? m[0] : "";
+  try { const u = new URL(lien); [...u.searchParams.keys()].forEach(k => { if (/^(utm_|igsh|igshid|fbclid|si$)/.test(k)) u.searchParams.delete(k); }); lien = u.href; } catch (e) { /* pas de lien */ }
+  const notes = text.replace(/https?:\/\/\S+/g, "").trim(), nom = title.replace(/https?:\/\/\S+/g, "").trim();
+  if (lien) t.lien = lien;
+  if (nom) t.nom = nom;
+  if (notes && notes !== nom) t.notes = notes;
+  return t;
+}
+
+// --- Excel : onglet « À tester », photos comprises ---
+async function feuilleTests(wb) {
+  if (!S.tests.length) return;
+  const l = S.tests.slice().sort((a, b) => b.cree - a.cree), n = Math.max(0, ...l.map(t => photosDe(t).length)), H = 90;
+  const cols = [["nom", "Nom", 30], ["lien", "Lien", 34], ["notes", "Notes", 46], ["ingredients", "Ingrédients", 46], ["portions", "Portions", 9]];
+  for (let i = 1; i <= n; i++) cols.push(["ph" + i, "Photo " + i, 17]);
+  cols.push(["id", "ID", 24]);
+  const ws = ajouterFeuille(wb, "À tester", cols.map(([key, header, width]) => ({ key, header, width, centre: key === "portions" })),
+    l.map(t => ({ nom: t.nom || "", lien: t.lien || "", notes: t.notes || "", ingredients: (t.ingredients || []).join("; "), portions: (t.ingredients || []).length ? t.portions || 2 : "", id: t.id })), { hauteur: H, figer: 1 });
+  ws.getRow(1).height = HAUTEUR_XL;
+  for (let k = 0; k < l.length; k++) {
+    [1, 2, 3, 4].forEach(c => { ws.getRow(k + 2).getCell(c).alignment = { vertical: "middle", wrapText: true }; });
+    const ph = photosDe(l[k]);
+    for (let i = 0; i < ph.length; i++) {
+      const im = await new Promise(ok => { const x = new Image(); x.onload = x.onerror = () => ok(x); x.src = ph[i]; });
+      const e = Math.min(112 / (im.width || 1), 108 / (im.height || 1));
+      ws.addImage(wb.addImage({ base64: ph[i].split(",")[1], extension: "jpeg" }), { tl: { col: 5 + i + .05, row: k + 1 + .04 }, ext: { width: Math.round(im.width * e), height: Math.round(im.height * e) }, editAs: "oneCell" });
+    }
+  }
+}
+function lireTests(wb) {
+  const ws = wb.worksheets.find(w => norm(w.name) === "a tester"), out = []; if (!ws) return out;
+  const tetes = {}; ws.getRow(1).eachCell((c, i) => { tetes[norm(valeurCase(c.value))] = i; });
+  const photos = {};
+  ws.getImages().forEach(im => {
+    const f = wb.getImage(Number(im.imageId)); if (!f || !f.buffer || !/png|jpe?g/i.test(f.extension || "")) return;
+    const r = Math.floor(im.range.tl.nativeRow ?? im.range.tl.row) + 1;
+    (photos[r] ||= []).push([im.range.tl.nativeCol ?? im.range.tl.col, new Blob([f.buffer], { type: "image/" + (/png/i.test(f.extension) ? "png" : "jpeg") })]);
+  });
+  ws.eachRow((rang, n) => {
+    if (n === 1) return;
+    const v = h => tetes[h] ? String(valeurCase(rang.getCell(tetes[h]).value)).trim() : "";
+    const t = { id: v("id"), nom: v("nom"), lien: v("lien"), notes: v("notes"), ingredients: v("ingredients").split(/[;\n]+/).map(x => x.trim()).filter(Boolean), portions: +v("portions") || 2,
+      fichiers: (photos[n] || []).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, MAX_PHOTOS) };
+    if (t.nom || t.lien || t.notes || t.ingredients.length || t.fichiers.length) out.push(t);
+  });
+  return out;
+}
+// Fiches inconnues ajoutées, textes des connues mis à jour (sauf « Ajouter le nouveau »).
+// Jamais de suppression : la copie de secours d'avant import ne contient pas les photos.
+const testConnu = l => !!l.id && !!(testDe(l.id) || recette(l.id));   // déjà adoptée : on ne la recrée pas
+async function fusionTests(lignes, mode) {
+  const t0 = Date.now();
+  for (const [rang, l] of lignes.entries()) {
+    const avant = l.id ? testDe(l.id) : null;
+    if (avant ? mode === "ajout" : testConnu(l)) continue;
+    const t = avant ? Object.assign({}, avant) : { id: l.id ? idDe(l.id) : nouvelId(l.nom || "test"), cree: t0 - rang, photos: [] };   // garde l'ordre du fichier
+    ["nom", "lien", "notes"].forEach(k => { if (l[k]) t[k] = l[k]; });
+    if (l.ingredients.length) { t.ingredients = l.ingredients; t.portions = l.portions; }
+    if (!avant) for (const f of l.fichiers) {
+      try { const src = await reduirePhoto(f), id = idPhoto(); ecrirePhoto(id, t.id, src); t.photos.push(id); if (!t.mini) t.mini = await vignette(src); } catch (e) { console.error(e); }
+    }
+    if (avant && stable(avant) === stable(t)) continue;
+    S.tests = [...S.tests.filter(x => x.id !== t.id), t]; ecrireTest(t);
+  }
 }
 
 /* ---------- 7. Réglages, thème, Excel ---------- */
@@ -3213,8 +3579,8 @@ function versCase(type, k, v) {
 const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["prix", "Prix repère", 13, "c"], ["note", "Note", 40], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
 const COLONNES_VARS = [["ing", "Ingrédient", 24], ["n", "Marque ou variété", 26], ["a", "Avis", 10, "c"], ["t", "Note", 70]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
-const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, id: 28 };
-const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "prix", "portions", "suggeres", "page"]);
+const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, luxe: 6, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, id: 28 };
+const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "luxe", "prix", "portions", "suggeres", "page"]);
 const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
 // Dessin (balise <img> de ingImg / dishImg) -> PNG 32 px aux pixels nets, pour l'Excel (qui lisse les petites images)
@@ -3296,6 +3662,7 @@ async function classeurRecettes() {
   });
   if (fams.length) ajouterFeuille(wb, "Familles", [{ header: "Famille", key: "famille", width: 20 }, { header: "Variantes", key: "variantes", width: 36 }, { header: "Ingrédients communs", key: "communs", width: 90 }], fams, { hauteur: HAUTEUR_XL, figer: 1 });
   if (livres().length) ajouterFeuille(wb, "Livres", [{ header: "Titre", key: "titre", width: 44 }, { header: "Nb", key: "nb", width: 6, centre: true }], livres().map(t => ({ titre: t, nb: recettesDuLivre(t).length || "" })), { hauteur: HAUTEUR_XL, figer: 1 });
+  await feuilleTests(wb);
   return wb;
 }
 // true si le fichier est parti (le module de Réglages en garde la date pour le rappel de sauvegarde)
@@ -3606,18 +3973,19 @@ async function importerFichier(fichier) {
   box.innerHTML = `<div class="infos">Lecture du fichier…</div>`;
   try {
     const wb = await lireClasseur(fichier);
-    const lignes = lireRecettes(wb), bq = lireBanque(wb), lv = lireLivres(wb);
-    if (!lignes.length && !bq.length) { box.innerHTML = `<div class="infos">Aucune recette trouvée (il faut une colonne « Nom »).</div>`; return; }
+    const lignes = lireRecettes(wb), bq = lireBanque(wb), lv = lireLivres(wb), ts = lireTests(wb);
+    if (!lignes.length && !bq.length && !ts.length) { box.innerHTML = `<div class="infos">Aucune recette trouvée (il faut une colonne « Nom »).</div>`; return; }
     await imagesVersTextures(bq);
     const res = {};
     ["ajout", "fusion", "remplacer"].forEach(m => { res[m] = { r: fusionRecettesSi(lignes, true, m), b: fusionBanqueSi(bq, true, m) }; });
-    importEnAttente = { lignes, bq, lv, res };
+    importEnAttente = { lignes, bq, lv, ts, res };
     const n = (x, un, plusieurs) => x + " " + (x > 1 ? plusieurs : un);
     const detail = m => {
       const { r, b } = res[m], t = [];
       if (r.ajout) t.push("+" + n(r.ajout, "recette", "recettes"));
       if (b.ajout) t.push("+" + n(b.ajout, "article", "articles"));
       if (lv.length) t.push("+" + n(lv.length, "livre", "livres"));
+      const nt = ts.filter(l => !testConnu(l)).length; if (nt) t.push("+" + nt + " à tester");
       if (m !== "ajout") { if (r.maj) t.push(n(r.maj, "recette modifiée", "recettes modifiées")); if (b.maj) t.push(n(b.maj, "article modifié", "articles modifiés")); }
       if (m === "remplacer") { if (r.suppr) t.push(n(r.suppr, "recette supprimée", "recettes supprimées")); if (b.retire) t.push(n(b.retire, "article retiré", "articles retirés")); if (b.efface) t.push(n(b.efface, "réglage effacé", "réglages effacés")); }
       return t.join(" · ") || "Rien ne change";
@@ -3631,7 +3999,7 @@ async function importerFichier(fichier) {
 function confirmerImport(el) {
   if (!importEnAttente) return;
   const mode = el && el.dataset.mode || "fusion";
-  const { lignes, bq, lv, res } = importEnAttente;
+  const { lignes, bq, lv, ts, res } = importEnAttente;
   if (mode === "remplacer" && !el.dataset.sur) {
     const { r, b } = res.remplacer, t = [];
     if (r.suppr) t.push(`supprimer ${r.suppr} recette${r.suppr > 1 ? "s" : ""}`);
@@ -3657,6 +4025,7 @@ function confirmerImport(el) {
   if (lv.length) { S.prefs.livres = [...(S.prefs.livres || []), ...lv]; sauverPrefs(); }
   importEnAttente = null;
   fermer(); render();
+  if (ts.length) fusionTests(ts, mode).then(render);
   const t = [`${r.ajout + r.maj} recettes`];
   if (r.suppr) t.push(`${r.suppr} supprimées`);
   if (b.ajout + b.maj) t.push(`${b.ajout + b.maj} articles`);
@@ -3670,7 +4039,9 @@ function changerOnglet(tab, depuisX = 0) {
   if (estPC()) return tab === "recettes" ? render() : montrerPanneau(tab);
   const avant = S.onglet;
   if (!S.pret) { S.onglet = tab; ecrireLocal("fx-onglet", tab); return; }
+  if (tab === avant && S.sect) return fermerSect();
   if (tab === avant) { window.scrollTo({ top: 0, behavior: animOK() ? "smooth" : "auto" }); return; }
+  S.sect = null;
   S.onglet = tab; ecrireLocal("fx-onglet", tab);
   vibrer("pas");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
@@ -3924,13 +4295,15 @@ document.addEventListener("click", e => {
   if (clicCompleter(t)) return;
   // PC : le formulaire reste ouvert à côté de la grille ; on ne le remplace pas par mégarde
   if (estPC() && $("#modal").dataset.form && !t.closest("#modal")
-    && t.closest("[data-fiche], [data-act='pc-menu'], [data-act='pc-courses'], [data-act='panneau'], [data-act='banque'], [data-act='reglages'], [data-act='nouvelle'], [data-ponglet]")) {
+    && t.closest("[data-fiche], [data-act='pc-menu'], [data-act='pc-courses'], [data-act='pc-luxe'], [data-act='pc-tester'], [data-act='nouvelle-luxe'], [data-act='test-nouveau'], [data-test], [data-act='panneau'], [data-act='banque'], [data-act='reglages'], [data-act='nouvelle'], [data-ponglet]")) {
     return toast("Enregistre ou annule d’abord la recette");
   }
+  if (clicTests(t)) return;
   const cat = t.closest("[data-cat]");
   if (cat) {
     if (S.bq.ouvert) fermerBanque();
     const c = cat.dataset.cat;
+    if (S.sect) { S.sect = null; S.f.cats = []; }
     S.f.cats = S.f.cats.length === 1 && S.f.cats[0] === c ? [] : [c];
     $("#main").scrollTop = 0; renderRecettes(); renderCote(); return;
   }
@@ -3939,7 +4312,9 @@ document.addEventListener("click", e => {
   const pcAct = t.closest("[data-act^='pc-'], [data-act='panneau'], [data-act='p-fermer']");
   if (pcAct) {
     const a = pcAct.dataset.act;
-    if (a === "pc-recettes") { if (S.bq.ouvert) fermerBanque(); S.f.cats = []; return render(); }
+    if (a === "pc-recettes") { if (S.bq.ouvert) fermerBanque(); S.f.cats = []; S.sect = null; return render(); }
+    if (a === "pc-luxe") return ouvrirSect("luxe");
+    if (a === "pc-tester") return ouvrirSect("tester");
     if (a === "pc-menu") return montrerPanneau("menu");
     if (a === "pc-courses") return montrerPanneau("courses");
     if (a === "p-fermer") return montrerPanneau(null, false);
@@ -4125,6 +4500,19 @@ document.addEventListener("click", e => {
     case "etape-ic": choixIcEtape(el.closest(".le")); break;
     case "etape-ic-choix": choisirIcEtape(el); break;
     case "nouvelle": nouvelle(); break;
+    case "nouvelle-luxe": nouvelleLuxe(); break;
+    case "sect": ouvrirSect(el.dataset.v); break;
+    case "sect-retour": fermerSect(); break;
+    case "test-nouveau": editerTest(); break;
+    case "test-modifier": { const x = testOuvert(); if (x) editerTest(x); break; }
+    case "test-garder": garderTest(); break;
+    case "test-poubelle": poubelleTest(); break;
+    case "test-adopter": adopterTest(); break;
+    case "test-menu": testAuMenu(); break;
+    case "test-sans": { const x = testOuvert(); if (x) poserTest(x.id); break; }
+    case "test-avec": testAvec(); break;
+    case "te-ings": $("#te-zone").innerHTML = caseIngs([], S.prefs.pers); $("#te-ings").focus(); break;
+    case "te-pers": { const b = $("#te-pers"); b.textContent = Math.min(12, Math.max(1, +b.textContent + +el.dataset.v)); vibrer("pas"); break; }
     case "menu3": $("#menu3").hidden = !$("#menu3").hidden; break;
     case "modifier": modifier(); break;
     case "form-icone": atelierFormulaire(); break;
@@ -4178,13 +4566,15 @@ document.addEventListener("click", e => {
     case "nouvelle-q": nouvelle(S.f.q.trim().replace(/^./, c => c.toUpperCase())); break;
     case "ordre-defaut": delete S.prefs.ordreCats; sauverPrefs(); vibrer("pas"); ouvrirOrdreCats(); break;
     case "effacer-q": S.f.q = ""; renderRecettes(); break;
-    case "fermer": if (formModifie() && !el.dataset.force) { demanderAbandon(); break; }
+    case "fermer": if (testModifie()) { demanderTest(); break; }
+      if (formModifie() && !el.dataset.force) { demanderAbandon(); break; }
       if ($("#modal").dataset.filtres) { delete $("#modal").dataset.filtres; flip("#liste [data-k]", renderRecettes); } fermerDoux(); break;
-    case "fermer-fond": if (t === el) { delete $("#modal").dataset.filtres; fermerDoux(); } break; // toucher le fond grisé ferme, pas la fiche elle-même
+    case "fermer-fond": if (t === el && testModifie()) demanderTest(); else if (t === el) { delete $("#modal").dataset.filtres; fermerDoux(); } break; // toucher le fond grisé ferme, pas la fiche elle-même
   }
 });
 document.addEventListener("change", e => {
   if (e.target.id === "fichier" && e.target.files[0]) importerFichier(e.target.files[0]);
+  if (e.target.id === "te-fichier" && e.target.files.length) ajouterPhotosTest([...e.target.files]);
   if (e.target.id === "f-tex" && e.target.files.length) importerTextures([...e.target.files]);
   if (e.target.id === "bq-nom") renommerIngredient(S.bq.detail, e.target.value);
   if (e.target.id === "bq-note") garderNote();
@@ -4193,6 +4583,7 @@ document.addEventListener("change", e => {
 document.addEventListener("focusin", e => { if (e.target.id === "ajout-art") majSuggArt(); });
 document.addEventListener("input", e => {
   if (e.target.id === "q") { S.f.q = e.target.value; majListe(); }
+  if (e.target.id === "q-sect") { S.qs = e.target.value; majSect(); }
   if (e.target.id === "q-choix") majChoix();
   if (e.target.id === "q-aj" && S.aj) { S.aj.q = e.target.value; majAjoutRes(); }
   if (e.target.id === "ajout-art") majSuggArt();
@@ -4240,7 +4631,7 @@ function appuiLong(selecteur, action) {
 const NB_ICO = { fav: r => r.favori, vege: r => r.vege, saison: r => deSaison(r), avance: r => r.prep, invites: r => r.date };
 appuiLong(".barre-r [data-bascule]", el => {
   document.querySelectorAll(".bulle-l").forEach(x => x.remove());
-  const k = el.dataset.bascule, n = S.recettes.filter(NB_ICO[k]).length, b = el.getBoundingClientRect();
+  const k = el.dataset.bascule, n = courantes().filter(NB_ICO[k]).length, b = el.getBoundingClientRect();
   const bu = document.createElement("div"); bu.className = "bulle-l"; bu.dataset.teinte = k;
   bu.innerHTML = `${el.innerHTML}<span>${esc(el.dataset.nom)}</span><small>· ${n} recette${n > 1 ? "s" : ""}</small><i></i>`;
   document.body.appendChild(bu);
@@ -4257,11 +4648,13 @@ appuiLong(".it [data-art-fiche], .pl [data-art-fiche]", el => {
   const nom = el.dataset.artFiche, cle = cleBanque(nom);
   if (banque().some(e => e.cle === cle)) ouvrirFicheBanque(cle); else ouvrirArtFiche(nom);
 });
-// Appui long sur l'onglet Recettes : Ingrédients (la banque) et Nouvelle recette
+// Appui long sur l'onglet Recettes : Luxe, À tester (+ ajout rapide), Ingrédients (la banque), Nouvelle recette
 appuiLong('#tabs button[data-tab="recettes"]', el => {
   const b = el.getBoundingClientRect(), m = document.createElement("div");
   m.id = "menu-long"; m.className = "menu-tri menu-long";
-  m.innerHTML = `<button data-act="banque">${icone("carrot")}<span>Ingrédients<small>La banque d'ingrédients</small></span></button><button data-act="nouvelle">${icone("plus")}<span>Nouvelle recette</span></button>`;
+  m.innerHTML = `<button data-act="sect" data-v="luxe">${icone("couronne")}<span>Recettes de luxe</span></button>
+    <div class="ml-r"><button data-act="sect" data-v="tester">${icone("fiole")}<span>À tester</span></button><button class="ml-plus" data-act="test-nouveau" aria-label="Ajouter une recette à tester">${icone("plus")}</button></div>
+    <button data-act="banque">${icone("carrot")}<span>Ingrédients</span></button><button data-act="nouvelle">${icone("plus")}<span>Nouvelle recette</span></button>`;
   document.body.appendChild(m);
   m.style.left = Math.min(Math.max(b.left + b.width / 2 - m.offsetWidth / 2, 8), innerWidth - m.offsetWidth - 8) + "px";
   m.style.top = (b.top - m.offsetHeight - 8) + "px";
@@ -4303,6 +4696,8 @@ document.addEventListener("keydown", e => {
   if ((e.key === "Enter" && ["pop-prix", "pop-nom"].includes(e.target.id)) || (e.key === "Escape" && $("#ic-pop"))) { e.preventDefault(); fermerIconesIng(); return; }
   if (e.key === "Enter" && e.target.id === "bqa-nom") { e.preventDefault(); validerAjoutBanque(); return; }
   // Échap ferme une fiche, mais pas le formulaire (pour ne pas perdre une saisie)
+  if (e.key === "Escape" && vue) return fermerVue();
+  if (e.key === "Escape" && testModifie()) return demanderTest();
   if (e.key === "Escape" && $("#modal").innerHTML && !$("#modal").dataset.form) fermer();
   else if (e.key === "Escape" && S.bq.ouvert && !$("#modal").innerHTML) retourBanque();
 });
@@ -4318,7 +4713,7 @@ document.addEventListener("keydown", e => {
 const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || atelierOuvert());
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -4328,6 +4723,7 @@ function majGardeRetour() {
 function fermerDessus() {
   // petits menus d'abord (tri, appui long, ⋯, variantes, listes du formulaire)
   if (atelierOuvert()) return fermerAtelier();
+  if ($("#vue-photo")) return fermerVue();
   if ($("#ic-pop")) return fermerIconesIng();
   if ($("#menu-tri")) return fermerTri();
   if ($("#menu-long")) return $("#menu-long").remove();
@@ -4349,6 +4745,7 @@ function fermerDessus() {
   }
   if ($("#cp-ecran")) return fermerCompleter();
   if (S.bq.ouvert) return retourBanque();
+  if (S.sect) return fermerSect();
 }
 window.addEventListener("popstate", () => {
   const n = (history.state && history.state.fx) || 0;
@@ -4394,7 +4791,7 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
 }
 
 // Mode démo uniquement : accès pour les tests automatiques (préparer et vérifier un fichier Excel)
-if (MODE_DEMO) window.foodixTest = { S, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, cocher, masquer, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
+if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lirePartage, editerTest, recette, tirerPlat, fusionRecettes: fusion, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, cocher, masquer, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
 
 appliquerIcones();
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();

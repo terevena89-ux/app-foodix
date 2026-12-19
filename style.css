@@ -1318,3 +1318,54 @@ body.pc .ligne, body.pc .rp, body.pc .it { min-height: 38px; }
 .lrd-c .lrd-b { font-weight: 700; font-size: 14px; }
 .lv-pend { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 2px 6px 4px; font-size: 14px; font-weight: 700; }
 .lv-pend .saisie { width: 72px; height: 36px; flex: none; padding: 0 8px; background: var(--carte); }
+
+/* ---------- Recettes de luxe et À tester (1.6.0) ---------- */
+#hd-retour { margin-left: -12px; }
+.hd .titre { flex: 1; }
+[data-teinte="luxe"] { --c: var(--ambre); --cd: var(--ambre-doux); }
+.ml-r { display: flex; }
+.ml-r > button:first-child { flex: 1; }
+.menu-tri .ml-plus { width: 44px; justify-content: center; border-left: 1px solid var(--trait); border-radius: 0 9px 9px 0; }
+.vit { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; margin-bottom: 8px; border: 1px solid var(--trait); border-left: 4px solid var(--ambre); border-radius: 14px; background: var(--carte); text-align: left; }
+.vit .dish { background: var(--ambre-doux); border-radius: 12px; padding: 6px; }
+.vit .txt { flex: 1; min-width: 0; }
+.vit b { display: block; font: 800 17px/1.2 var(--titres); overflow-wrap: anywhere; }
+.vit .txt span { font-size: 12.5px; font-weight: 600; color: var(--discret); }
+.vit .ri { display: flex; gap: 3px; }
+.vit .ri .ic { width: 14px; height: 14px; }
+.vi { position: relative; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; flex-shrink: 0; display: grid; place-items: center; background: var(--creux); color: var(--discret); }
+.vi > img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+/* --h75 : 75 % de l'écran SANS clavier, pour que la fenêtre garde sa taille quand il s'ouvre */
+.fiche.tst { max-height: min(calc(100dvh - 24px), var(--h75, 75dvh)); }
+.tst > * { flex-shrink: 0; }
+.tst .fi-hd { align-items: center; }
+.tst .fi-hd .titre-r { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tst .fi-hd .ib { align-self: center; margin: -6px; }
+.vert { color: var(--accent) !important; }
+.rou { color: var(--danger) !important; }
+.ens { display: flex; gap: 8px; overflow-x: auto; }
+.ens .vi { width: 84px; height: 108px; border-radius: 10px; }
+.ens .vi button { position: absolute; top: 3px; right: 3px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--carte); color: var(--danger); display: grid; place-items: center; }
+.ens .vi button .ic { width: 14px; height: 14px; }
+.ens .aj { border: 1px dashed var(--pale); background: none; color: var(--accent); cursor: pointer; }
+.ens .charge { opacity: .5; }
+.tst .fo-sec-t { margin-bottom: 6px; }
+.tst .btn.ajout { margin-top: 0; }
+.fo-photos { flex-shrink: 0; height: 30vh; height: 30dvh; display: flex; align-items: flex-start; overflow: auto; overscroll-behavior: contain; scroll-snap-type: x mandatory; border-bottom: 1px solid var(--trait); background: var(--creux); }
+.fo-photos img { width: 100%; flex-shrink: 0; scroll-snap-align: start; display: block; }
+#vue-photo { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .92); }
+.vue-z { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; display: flex; }
+.vue-z img { margin: auto; width: 100%; max-width: 900px; height: auto; flex-shrink: 0; }
+.vue-z.gros img { width: 200%; max-width: 1800px; margin: 0; }
+#vue-photo .ib { position: absolute; width: 44px; height: 44px; border-radius: 50%; background: rgb(0 0 0 / .6); color: #fff; }
+#vue-photo .vue-x { top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; }
+#vue-photo .vue-g { left: 10px; bottom: 20px; }
+#vue-photo .vue-d { right: 10px; bottom: 20px; }
+body.pc .l-luxe { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; padding: 14px 18px; }
+body.pc .l-tester { padding: 6px 18px; max-width: 760px; }
+body.pc .l-luxe .vit { margin: 0; border-radius: 8px; }
+body.pc .vit:hover, body.pc .l-tester .ligne:hover { background: var(--creux); }
+.vit.sel { box-shadow: 0 0 0 2px var(--accent); }
+.l-luxe > .vide { grid-column: 1 / -1; }
+.fo-bsc .bsc { flex: 1 1 auto; padding: 0 6px; }
+.vue-z img { margin-bottom: 76px; }  /* la fin du texte passe au-dessus des flèches */
