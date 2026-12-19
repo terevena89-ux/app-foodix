@@ -1084,6 +1084,37 @@ body.pc .fo .bsc, body.pc .fo .ld-b { height: 32px; }
 .bqf-rec .ligne { min-height: 38px; }
 .bqf-liste { height: 46px; font-size: 15px; justify-content: center; }
 .ic-pop { z-index: 8; }
+/* 1.5.1 : fiche au centre, prix, marques et variétés, note */
+.voile.centre .bqf { max-height: 75vh; max-height: 75dvh; }
+@media (max-height: 520px) { .voile.centre .bqf { max-height: calc(100dvh - 16px); } }   /* clavier ouvert : la fiche garde sa taille */
+.bqf-l { display: flex; align-items: center; gap: 8px; }
+.bqf-l .ld { align-self: auto; }
+.bqf-prix { margin-left: auto; flex-shrink: 0; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--creux); color: var(--discret); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.bqf-prix b { font-weight: 800; font-size: 14px; color: var(--encre); }
+.bqf-prix .ic, .va-plus .ic { width: 15px; height: 15px; }
+.va { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--trait); }
+.va:first-child { border-top: 0; }
+.va-t { flex: 1; min-width: 0; min-height: 46px; padding: 6px 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.va-t b { display: block; font-size: 14.5px; font-weight: 800; line-height: 1.25; }
+.va-t span { display: block; font-size: 13px; line-height: 1.3; color: var(--discret); white-space: pre-line; }
+.avis { position: relative; flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--creux); color: var(--pale); }
+.avis::after { content: ""; position: absolute; inset: -6px; }
+.avis .ic { width: 17px; height: 17px; }
+.avis[data-a="1"] { background: var(--accent-doux); color: var(--accent); }
+.avis[data-a="-1"] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.avis[data-a="-1"] .ic, .ic.bas { transform: rotate(180deg); }
+.avis[data-a="0"] .ic { display: none; }
+.avis[data-a="0"]::before { content: ""; width: 9px; height: 2px; border-radius: 2px; background: currentColor; }
+.va-plus { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 800; font-size: 13.5px; }
+#bq-note { field-sizing: content; min-height: 40px; max-height: 40vh; resize: none; background: var(--creux); border-color: transparent; flex-shrink: 0; }
+#bq-note:focus { outline: none; border-color: var(--accent); background: var(--carte); }
+.seg-pop button { flex: 1; height: 36px; padding: 0 4px; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.seg-pop .ic { width: 15px; height: 15px; }
+.pop-ok { color: var(--accent); }
+.pop-ok .ic { stroke-width: 2.6; }
+.bq-nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bq-nm .nm { flex: none; }
+.bq-nm small { font-size: 11.5px; font-weight: 700; color: var(--discret); }
 
 /* ---------- Atelier d'icônes (atelier.js) ---------- */
 .fi-ic { width: auto; height: auto; background: none; }

@@ -1,5 +1,11 @@
 # Foodix — journal des nouveautés
 
+## 1.5.1 — 2026-12-19
+- Fiche d'un ingrédient : prix de référence (€/kg, €/L ou €/pièce), marques et variétés (aimé / pas aimé / sans avis, avec une note), note libre. Elle s'ouvre au centre de l'écran.
+- Banque : le prix sous le nom, une petite icône s'il y a des notes.
+- Courses : appui long sur n'importe quel article = sa fiche.
+- Excel : colonnes Prix repère et Note, onglet Variétés (relus à l'import ; un ancien fichier n'efface pas les notes).
+
 ## 1.5.0 — 2026-12-19
 - Mes livres de recettes : Réglages › Mes livres (ajouter un titre, renommer, supprimer).
 - Source d'une recette (Modifier › Plus de détails) : ligne qui se déroule sur place, un de mes livres avec sa page, ou un texte libre.

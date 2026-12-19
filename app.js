@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.5.0";
+const VERSION = "1.5.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -1281,14 +1281,14 @@ function renderCourses() {
   const sousNom = e => [partiel(e) ? fmtQty(e.pris, e.unite) + " déjà pris" : "", ...(S.compact ? [] : e.recettes)].filter(Boolean).join(" · ");
   const ligne = e => `<div class="it ${coches[e.cle] ? "fait" : ""}" data-k="${esc(e.cle)}" ${e.ajout ? `data-ajout="${esc(e.nom)}"` : ""}>
       <button class="cb" data-coche="${esc(e.cle)}" aria-label="${coches[e.cle] ? "Pas encore pris" : "Pris"}">${coches[e.cle] ? icone("check") : ""}</button>
-      ${imgIng(e.nom, 18)}<span class="w" ${e.ajout ? `data-art-fiche="${esc(e.nom)}"` : ""}><span class="nm">${esc(e.nom)}</span>${sousNom(e) ? `<span class="for">${esc(sousNom(e))}</span>` : ""}</span>
+      ${imgIng(e.nom, 18)}<span class="w" data-art-fiche="${esc(e.nom)}"><span class="nm">${esc(e.nom)}</span>${sousNom(e) ? `<span class="for">${esc(sousNom(e))}</span>` : ""}</span>
       <span class="q num">${esc(fmtQty(reste(e), e.unite))}</span>
       ${e.ajout && !e.enBanque ? `<button class="ib" data-art-banque="${esc(e.nom)}" aria-label="Ajouter à la banque">${icone("carrot")}</button>` : ""}
       ${e.ajout ? `<button class="ib" data-retirer-art="${esc(e.nom)}" aria-label="Retirer">${icone("x")}</button>` : ""}
       ${!e.ajout ? `<button class="ib souris" data-masquer="${esc(e.cle)}" aria-label="Retirer de cette liste">${icone("x")}</button>` : ""}
       ${e.placard && !e.ajout ? `<button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="oui" aria-label="Finalement je l'ai (remettre au placard)">${icone("box")}</button>` : ""}</div>`;
   // Une ligne : coche = je l'ai (la ligne disparaît), panier = il me faut (rejoint son rayon)
-  const lignePlacard = e => `<div class="pl" data-k="${esc(e.cle)}">${imgIng(e.nom, 18)}<span class="w"><span class="nm">${esc(e.nom)}</span>${e.recettes.length && !S.compact ? `<span class="for">${esc(e.recettes.join(" · "))}</span>` : ""}</span><span class="q num">${esc(fmtQty(e.qte, e.unite))}</span>
+  const lignePlacard = e => `<div class="pl" data-k="${esc(e.cle)}">${imgIng(e.nom, 18)}<span class="w" data-art-fiche="${esc(e.nom)}"><span class="nm">${esc(e.nom)}</span>${e.recettes.length && !S.compact ? `<span class="for">${esc(e.recettes.join(" · "))}</span>` : ""}</span><span class="q num">${esc(fmtQty(e.qte, e.unite))}</span>
       <button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="oui" aria-label="Je l'ai">${icone("check")}</button>
       <button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="non" aria-label="Il me faut">${icone("cart")}</button></div>`;
   const tri = l => l.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
@@ -1546,6 +1546,7 @@ function restaurerArchive() {
 //   menage : produit ménager   rec : « récurrent » (proposé à chaque nouvelle liste)
 //   rayon : rayon choisi (sinon deviné d'après le nom)   icone : dessin choisi (sinon deviné)
 //   placard : « souvent déjà au placard » (vrai / faux choisi à la main, sinon deviné d'après le nom)
+//   note : texte libre   prix : repère { v, u: "kg" | "L" | "pièce" }   vars : marques et variétés [{ n, a: 1 aimé | -1 pas aimé | 0, t? }]
 
 const cleBanque = nom => { const it = parseItem(nom); return it && it.key ? it.key : norm(nom); };
 // Clé d'une entrée enregistrée. Si elle date d'avant 0.9.4 (ancienne façon de mettre au singulier,
@@ -1577,7 +1578,7 @@ function banque() {
   });
   S.banque.forEach(b => {
     const cle = cleStockee(b), e = out.get(cle) || { cle, recettes: [] };
-    Object.assign(e, { nom: b.nom || e.nom, menage: !!b.menage, rec: !!b.rec, rayon: b.rayon, icone: b.icone, mc: b.mc, pl: b.placard });
+    Object.assign(e, { nom: b.nom || e.nom, menage: !!b.menage, rec: !!b.rec, rayon: b.rayon, icone: b.icone, mc: b.mc, pl: b.placard, note: b.note, prix: b.prix, vars: b.vars });
     out.set(cle, e);
   });
   out.forEach(e => {
@@ -1606,9 +1607,10 @@ function majEntree(cle, chg) {
   let b = entreeDe(cle);
   if (!b) { b = { nom: e.nom, cle, menage: e.menage, rec: false }; S.banque.push(b); }
   Object.assign(b, chg);
-  ["rayon", "icone", "mc"].forEach(k => { if (!b[k]) delete b[k]; });
+  ["rayon", "icone", "mc", "note", "prix"].forEach(k => { if (!b[k]) delete b[k]; });
+  if (!b.vars || !b.vars.length) delete b.vars;
   // rien de particulier et déjà dans une recette : l'entrée à la main ne sert plus à rien
-  if (!b.rec && !b.menage && !b.rayon && !b.icone && !b.mc && !b.nomFixe && typeof b.placard !== "boolean" && e.recettes.length) S.banque = S.banque.filter(x => x !== b);
+  if (!b.rec && !b.menage && !b.rayon && !b.icone && !b.mc && !b.nomFixe && !b.note && !b.prix && !b.vars && typeof b.placard !== "boolean" && e.recettes.length) S.banque = S.banque.filter(x => x !== b);
   sauverBanque();
 }
 // v0.18.0 : des valeurs renommées (« Poêlée » → « Poêle & casserole », saison « Annuel » → « Aucune »), réécrites une fois dans toutes les recettes
@@ -1741,7 +1743,7 @@ function htmlListeBanque(tous) {
     const l = liste.filter(e => e.rayon === r); if (!l.length) return;
     html += `<div class="rayon"><h3>${esc(libelleRayon(r))}</h3><div class="bq-grid">${l.map(e => S.bq.choisir
       ? `<button class="bq-t pick ${dansListe.has(e.cle) ? "on" : ""}" data-bq-pick="${esc(e.cle)}" aria-pressed="${dansListe.has(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span><span class="cb">${icone("check")}</span></button>`
-      : `<button class="bq-t" data-bq-ouvrir="${esc(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span>${dansListe.has(e.cle) ? icone("cart", "rec") : ""}${e.placard ? icone("box", "rec") : ""}${e.rec ? icone("refresh", "rec") : ""}</button>`).join("")}</div></div>`;
+      : `<button class="bq-t" data-bq-ouvrir="${esc(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="bq-nm"><span class="nm">${esc(e.nom)}</span>${e.prix ? `<small class="num">${esc(prixTexte(e.prix))}</small>` : ""}</span>${e.note || e.vars ? icone("note", "rec") : ""}${dansListe.has(e.cle) ? icone("cart", "rec") : ""}${e.placard ? icone("box", "rec") : ""}${e.rec ? icone("refresh", "rec") : ""}</button>`).join("")}</div></div>`;
   });
   if (!html) html = `<div class="vide" style="padding:28px 8px">${q ? "Rien ne correspond. Touche + pour l'ajouter." : S.bq.rec ? "Aucun article récurrent." : S.bq.placard ? "Rien au placard." : "Rien ici pour l'instant."}</div>`;
   return html;
@@ -1754,26 +1756,101 @@ function majFicheIng() {
   const e = S.bq.detail && banque().find(x => x.cle === S.bq.detail);
   if (!e) { if (S.bq.detail) fermer(); return; }
   const actif = document.activeElement;
-  if (actif && actif.id === "bq-nom" && $("#modal .bqf")) return;   // on ne redessine pas pendant qu'on écrit le nom
+  if (actif && (actif.id === "bq-nom" || actif.id === "bq-note") && $("#modal .bqf")) return;   // on ne redessine pas pendant qu'on écrit
   const n = e.recettes.length, confirme = S.bq.suppr === e.cle, liste = dansLaListe(e.cle);
   const tags = [["bq-rec-fiche", "refresh", "Récurrent", e.rec, "rec"], e.menage ? null : ["bq-placard-fiche", "box", "Placard", e.placard, "placard"], n ? null : ["bq-menage-fiche", "drop", "Ménager", e.menage, "menage"]].filter(Boolean);
   const recettes = e.recettes.map(r => `<button class="ligne" data-fiche="${esc(r.id)}">${dishImg(r, 24)}<span class="nm">${esc(r.nom)}</span><span class="chev">${icone("right")}</span></button>`).join("");
   const md = $("#modal"), haut = md.querySelector(".fiche") ? md.querySelector(".fiche").scrollTop : 0;
   ["recette", "form", "rep", "src", "choix", "archive"].forEach(k => delete md.dataset[k]);
-  md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche bqf" role="dialog" aria-label="${esc(e.court)}">
+  md.innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche bqf" role="dialog" aria-label="${esc(e.court)}">
     <div class="bqf-hd"><button type="button" class="bqf-ic" data-act="bq-icones" aria-label="Changer l'icône">${ingImg(e.nom, 30, e.icone, e.mc, e.menage)}<span class="crayon">${icone("pen")}</span></button>
       <input id="bq-nom" value="${esc(e.nom)}" autocomplete="off" enterkeyhint="done" aria-label="Nom">
       <button type="button" class="ib" data-act="menu3" aria-label="Plus d'actions">${icone("more")}</button>
       <button type="button" class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="menu3" id="menu3" ${confirme ? "" : "hidden"}><button class="danger" data-act="bq-suppr">${icone("trash")}${confirme ? (n ? `Confirmer : retirer de ${n} recette${n > 1 ? "s" : ""}` : "Confirmer") : "Supprimer"}</button></div>
-    ${ld("bq-rayon", { lib: "Rayon", teinte: "neutre", val: () => e.rayon, affiche: libelleRayon,
+    <div class="bqf-l">${ld("bq-rayon", { lib: "Rayon", teinte: "neutre", val: () => e.rayon, affiche: libelleRayon,
       items: () => rayonsDe(e.menage).map(r => ({ v: r, t: libelleRayon(r) })),
       choisir: v => { majEntree(e.cle, { rayon: v }); majBanque(); } })}
+      <button type="button" class="bqf-prix" data-act="bq-prix" aria-label="Prix de référence">${e.prix ? `<b class="num">${esc(nbPrix(e.prix.v))}</b>${esc("€/" + e.prix.u)}` : icone("plus") + "Prix"}</button></div>
     <div class="fo-bsc">${tags.map(([act, ic, t, on, k]) => `<button type="button" class="bsc ${on ? "on" : ""}" data-act="${act}" data-teinte="${k}">${icone(ic)}${t}</button>`).join("")}</div>
+    <div class="champ"><span class="lbl">Marques et variétés</span><div>${(e.vars || []).map((v, i) => `<div class="va">${btnAvis(v.a, `data-va-avis="${i}"`)}<button type="button" class="va-t" data-va="${i}"><b>${esc(v.n)}</b>${v.t ? `<span>${esc(v.t)}</span>` : ""}</button></div>`).join("")}
+      <button type="button" class="va-plus" data-va="-1">${icone("plus")}Ajouter</button></div></div>
+    <div class="champ"><label class="lbl" for="bq-note">Note</label><textarea class="saisie" id="bq-note" rows="1">${esc(e.note || "")}</textarea></div>
     ${n ? `<div class="champ"><span class="lbl">Recettes</span><div class="bqf-rec">${recettes}</div></div>` : ""}
     <button type="button" class="btn ${liste ? "" : "pri"} bqf-liste" data-act="bq-liste">${icone(liste ? "x" : "cart")}${liste ? "Retirer de la liste" : "À la liste"}</button>
   </div></div>`;
   md.querySelector(".fiche").scrollTop = haut;
+}
+/* Notes d'un ingrédient (1.5.1) : prix repère, marques et variétés, note libre.
+   Tout s'enregistre tout seul : fermer une petite fenêtre (OK, fond, Retour) garde ce qu'on a écrit. */
+const UNITES_PRIX = ["kg", "L", "pièce"], AVIS = { "1": "Aimé", "0": "Sans avis", "-1": "Pas aimé" };
+const nbPrix = v => v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const prixTexte = p => nbPrix(p.v) + " €/" + p.u;
+// « 1,80 €/kg », « 2.5 », « 0,30 € / pièce » -> { v, u } (sans unité : le kilo)
+function lirePrix(t) {
+  const m = String(t ?? "").replace(/[\s\u00a0\u202f]/g, "").match(/^€?(\d+(?:[.,]\d+)?)€?(?:\/?(.*))?$/); if (!m) return null;
+  const v = Math.round(parseFloat(m[1].replace(",", ".")) * 100) / 100, u = norm(m[2] || "");
+  return v > 0 ? { v, u: /^l/.test(u) ? "L" : /^(p|u)/.test(u) ? "pièce" : "kg" } : null;
+}
+const btnAvis = (a, attr) => `<button type="button" class="avis" data-a="${a || 0}" ${attr} aria-label="${AVIS[a || 0]}">${icone("pouce")}</button>`;
+const varsDe = cle => copie((banque().find(x => x.cle === cle) || {}).vars || []);
+function changerAvis(i) {
+  const l = varsDe(S.bq.detail); if (!l[i]) return;
+  l[i].a = { "0": 1, "1": -1, "-1": 0 }[l[i].a || 0];
+  majEntree(S.bq.detail, { vars: l }); vibrer("pas"); majBanque();
+}
+// La note s'écrit pendant la frappe (après une pause) : le Retour d'Android ferme sans prévenir la case
+let noteAttente = null, noteTimer = 0;
+function suivreNote(texte) {
+  noteAttente = { cle: S.bq.detail, texte }; clearTimeout(noteTimer); noteTimer = setTimeout(garderNote, 600);
+}
+function garderNote() {
+  clearTimeout(noteTimer);
+  const n = noteAttente; noteAttente = null;
+  if (n && n.cle) majEntree(n.cle, { note: n.texte.trim() });
+}
+// Petite fenêtre par-dessus la fiche, dans #ic-pop (même fermeture que le choix d'icône)
+let popGarder = null;   // enregistre le contenu à la fermeture
+function petiteFenetre(titre, corps, garder, suppr = false) {
+  fermerIconesIng();
+  const p = document.createElement("div");
+  p.id = "ic-pop"; p.className = "voile centre ic-pop";
+  p.innerHTML = `<div class="fiche petite" role="dialog" aria-label="${titre}"><div class="fi-hd"><h2 class="titre-r" style="flex:1">${titre}</h2>${suppr ? `<button type="button" class="ib" data-act="va-suppr" aria-label="Supprimer">${icone("trash")}</button>` : ""}<button type="button" class="ib pop-ok" data-act="ic-fermer" aria-label="OK">${icone("check")}</button></div>${corps}</div>`;
+  document.body.appendChild(p);
+  popGarder = garder;
+}
+const segPop = (l, on) => `<div class="seg seg-pop">${l.map(([v, t]) => `<button type="button" class="${String(v) === String(on) ? "on" : ""}" data-pop-seg="${v}">${t}</button>`).join("")}</div>`;
+const segPopVal = () => $("#ic-pop .seg-pop .on").dataset.popSeg;
+function ouvrirPrix() {
+  const cle = S.bq.detail, e = banque().find(x => x.cle === cle); if (!e) return;
+  petiteFenetre("Prix de référence", `<input class="saisie" id="pop-prix" inputmode="decimal" placeholder="0,00" aria-label="Prix" autocomplete="off" enterkeyhint="done" value="${e.prix ? nbPrix(e.prix.v).replace(/[\s\u00a0\u202f]/g, "") : ""}">${segPop(UNITES_PRIX.map(u => [u, "€/" + u]), e.prix ? e.prix.u : "kg")}`, () => {
+    const t = $("#pop-prix").value.trim(), p = lirePrix(t);
+    if (t && !p) return toast("Prix non reconnu");
+    if (p) p.u = segPopVal();
+    if (stable(p) !== stable(e.prix || null)) majEntree(cle, { prix: p });
+  });
+  $("#pop-prix").focus();
+}
+let vaOuverte = -1;
+function ouvrirVariete(i) {
+  const cle = S.bq.detail, v = varsDe(cle)[i]; vaOuverte = v ? i : -1;
+  petiteFenetre("Marque ou variété", `<input class="saisie" id="pop-nom" placeholder="Nom" aria-label="Nom" autocomplete="off" enterkeyhint="done" value="${esc(v ? v.n : "")}">
+    ${segPop([[1, icone("pouce") + "Aimé"], [0, "Sans avis"], [-1, icone("pouce", "bas") + "Pas aimé"]], v ? v.a || 0 : 0)}
+    <textarea class="saisie" id="pop-note" rows="2" placeholder="Note" aria-label="Note">${esc(v ? v.t || "" : "")}</textarea>`, () => {
+    const n = $("#pop-nom").value.trim(), t = $("#pop-note").value.trim(), a = +segPopVal(), l = varsDe(cle);
+    if (!n && !v) return t ? toast("Il manque le nom : rien n'a été ajouté") : 0;
+    const nv = Object.assign({ n: n || v.n, a }, t ? { t } : {});   // nom vidé : on garde l'ancien
+    if (v && stable(nv) === stable(v)) return;
+    if (v && l[i]) l[i] = nv; else l.push(nv);
+    majEntree(cle, { vars: l });
+  }, !!v);
+  if (!v) $("#pop-nom").focus();
+}
+function supprimerVariete() {
+  const cle = S.bq.detail, i = vaOuverte, avant = varsDe(cle); if (!avant[i]) return;
+  popGarder = null; fermerIconesIng();
+  majEntree(cle, { vars: avant.filter((x, k) => k !== i) }); vibrer("retire"); majBanque();
+  toast("« " + avant[i].n + " » supprimé", () => { const l = varsDe(cle); l.splice(i, 0, avant[i]); majEntree(cle, { vars: l }); majBanque(); });
 }
 // Choix de l'icône : petite fenêtre par-dessus la fiche ; choisir la referme
 function ouvrirIconesIng() {
@@ -1788,7 +1865,12 @@ function ouvrirIconesIng() {
   p.innerHTML = `<div class="fiche" role="dialog" aria-label="Icône"><div class="fi-hd"><h2 class="titre-r" style="flex:1">Icône</h2><button class="btn" data-act="ing-atelier">${icone("sliders")}Atelier</button><button class="ib" data-act="ic-fermer" aria-label="Fermer">${icone("x")}</button></div>${icones}</div>`;
   document.body.appendChild(p);
 }
-function fermerIconesIng() { const p = $("#ic-pop"); if (p) p.remove(); }
+function fermerIconesIng() {
+  const p = $("#ic-pop"), garder = popGarder; popGarder = null;
+  if (p && garder) garder();   // avant d'enlever la fenêtre : on y lit les cases
+  if (p) p.remove();
+  if (p && garder && S.bq.detail) majBanque();
+}
 
 // « + » de la banque (hors Parcourir) : petite fenêtre Nom / Type / Rayon (rayon vide = deviné d'après le nom)
 let bqa = null;
@@ -2488,7 +2570,7 @@ function fermer() {
 // Fiche ingrédient refermée : la liste dessous reprend ses changements (panier, nom, icône…)
 function finFicheIng() {
   if (!S.bq.detail) return;
-  S.bq.detail = null; S.bq.suppr = null; fermerIconesIng();
+  garderNote(); S.bq.detail = null; S.bq.suppr = null; fermerIconesIng();
   if (S.bq.ouvert) majBanque(); else render();
 }
 
@@ -3128,7 +3210,8 @@ function versCase(type, k, v) {
   return v ?? "";
 }
 // Colonnes des onglets « Ingrédients » et « Produits ménagers » (Type : seulement relu dans les anciens fichiers « Banque d'ingrédients »)
-const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
+const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["prix", "Prix repère", 13, "c"], ["note", "Note", 40], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
+const COLONNES_VARS = [["ing", "Ingrédient", 24], ["n", "Marque ou variété", 26], ["a", "Avis", 10, "c"], ["t", "Note", 70]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
 const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, id: 28 };
 const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "prix", "portions", "suggeres", "page"]);
@@ -3185,18 +3268,26 @@ async function classeurRecettes() {
       const l = {
         _image: await pngDe(ingImg(e.nom, 32, e.icone, e.mc, e.menage)),
         nom: e.nom, rayon: libelleRayon(e.rayon), rec: e.rec ? "Oui" : "Non", placard: e.placard ? "Oui" : "Non",
-        icone: e.icone && ICONES[e.icone] ? ICONES[e.icone] : "", nb: e.recettes.length || "", recettes: e.recettes.map(r => r.nom).join("; ")
+        icone: e.icone && ICONES[e.icone] ? ICONES[e.icone] : "", nb: e.recettes.length || "", recettes: e.recettes.map(r => r.nom).join("; "),
+        prix: e.prix ? prixTexte(e.prix) : "", note: e.note || ""
       };
       const t = libelleRayon(e.rayon);
       if (!parRayon.has(t)) parRayon.set(t, []);
       parRayon.get(t).push(l);
     }
-    const garder = menage ? ["nom", "rayon", "rec", "icone"] : ["nom", "rayon", "rec", "placard", "icone", "nb", "recettes"];
+    const garder = menage ? ["nom", "rayon", "rec", "icone", "prix", "note"] : ["nom", "rayon", "rec", "placard", "icone", "prix", "note", "nb", "recettes"];
     const c = COLONNES_BANQUE.filter(x => garder.includes(x[0])).map(([k, h, w, centre]) => ({ header: h, key: k, width: w, centre: !!centre }));
     ajouterFeuille(wb, nom, [colImg, ...c], enGroupes([...parRayon]), opt);
   };
   await feuilleBanque("Ingrédients", false);
   await feuilleBanque("Produits ménagers", true);
+  // Onglet « Variétés » : une ligne par marque ou variété (relu à l'import)
+  const lv = [];
+  for (const e of tous.filter(x => x.vars)) {
+    const _image = await pngDe(ingImg(e.nom, 32, e.icone, e.mc, e.menage));
+    e.vars.forEach(v => lv.push({ _image, ing: e.nom, n: v.n, a: v.a ? AVIS[v.a] : "", t: v.t || "" }));
+  }
+  if (lv.length) ajouterFeuille(wb, "Variétés", [colImg, ...COLONNES_VARS.map(([k, h, w, c]) => ({ header: h, key: k, width: w, centre: !!c }))], lv, opt);
 
   // Onglet « Familles », juste pour lire (ignoré à l'import) : les variantes et ce qu'elles ont en commun
   const fams = [...new Set(S.recettes.map(r => r.famille).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")).map(f => {
@@ -3273,7 +3364,30 @@ function lireBanque(wb) {
     const menageF = nomF.startsWith("produits menager") ? true : nomF.startsWith("ingredient") ? false : nomF.startsWith("banque") ? undefined : null;
     if (menageF !== null) lireUneBanque(wb, ws, menageF, out);
   });
+  lireVarietes(wb, out);
   return out;
+}
+// Onglet « Variétés » : rangées dans la ligne de leur ingrédient (ajoutée si l'onglet Ingrédients ne l'a pas)
+function lireVarietes(wb, out) {
+  const ws = wb.worksheets.find(w => norm(w.name) === "varietes"); if (!ws) return;
+  out.colVars = true;
+  const cols = [], parCle = new Map(out.map(l => [cleBanque(l.nom), l]));
+  ws.getRow(1).eachCell((c, i) => { const k = COLONNES_VARS.find(x => norm(x[1]) === norm(valeurCase(c.value))); if (k) cols[i] = k[0]; });
+  ws.eachRow((rang, n) => {
+    if (n === 1) return;
+    const o = {}; cols.forEach((k, i) => { o[k] = String(valeurCase(rang.getCell(i).value)).trim(); });
+    if (!o.ing || !o.n) return;
+    const cle = cleBanque(o.ing);
+    let l = parCle.get(cle); if (!l) { l = { nom: o.ing }; parCle.set(cle, l); out.push(l); }
+    const a = norm(o.a || "");
+    (l.vars ||= []).push(Object.assign({ n: o.n, a: /^(aime|oui|\+|1)/.test(a) ? 1 : /^(pas|non|-)/.test(a) || o.a === "-1" ? -1 : 0 }, o.t ? { t: o.t } : {}));
+  });
+}
+// Fusionner : une variété du même nom est mise à jour, les autres restent
+function fusionVars(avant, lues) {
+  const l = copie(avant || []);
+  lues.forEach(v => { const i = l.findIndex(x => norm(x.n) === norm(v.n)); if (i < 0) l.push(v); else l[i] = v.t || !l[i].t ? v : Object.assign({}, v, { t: l[i].t }); });
+  return l;
 }
 // Onglet « Livres » : les titres que je n'ai pas encore. Aucun mode d'import n'en retire.
 function lireLivres(wb) {
@@ -3299,6 +3413,7 @@ function lireUneBanque(wb, ws, menageF, out) {
   COLONNES_BANQUE.forEach(c => { parEntete[norm(c[1])] = c[0]; });
   parEntete[norm("Souvent au placard")] = "placard";  // en-tête des fichiers d'avant 0.13.0
   ws.getRow(1).eachCell((c, i) => { cols[i] = parEntete[norm(valeurCase(c.value))]; });
+  if (cols.includes("note")) out.colNotes = true;
   ws.eachRow((rang, n) => {
     if (n === 1) return;
     const o = {};
@@ -3313,6 +3428,8 @@ function lireUneBanque(wb, ws, menageF, out) {
       if (norm(o.icone) === "auto") e.icone = null;
       else { const id = Object.keys(ICONES).find(k => norm(ICONES[k]) === norm(o.icone) || k === norm(o.icone)); if (id) e.icone = id; }
     }
+    if (o.note) e.note = o.note;
+    const px = lirePrix(o.prix); if (px) e.prix = px;
     if (images.has(n)) e.img = images.get(n);  // devient une texture (imagesVersTextures)
     out.push(e);
   });
@@ -3342,7 +3459,7 @@ function fusionBanque(lignes, simuler, mode = "fusion") {
       if (l.rayon && rayonsDe(b.menage).includes(l.rayon)) b.rayon = l.rayon;
       if (typeof l.placard === "boolean" && !b.menage) b.placard = l.placard;
       if (l.icone) b.icone = l.icone;
-      if (l.mc) b.mc = l.mc;
+      ["mc", "note", "prix", "vars"].forEach(k => { if (l[k]) b[k] = copie(l[k]); });
       S.banque.push(b); tous.set(cle, b); return;
     }
     if (mode === "ajout") return;
@@ -3355,6 +3472,9 @@ function fusionBanque(lignes, simuler, mode = "fusion") {
     if (l.placard !== undefined && !(l.menage ?? e.menage) && l.placard !== e.placard) chg.placard = l.placard;
     if (l.icone !== undefined && (l.icone || null) !== (e.icone || null)) chg.icone = l.icone;  // null = revenir au dessin automatique
     if (l.mc && l.mc !== e.mc) chg.mc = l.mc;
+    if (l.note && l.note !== e.note) chg.note = l.note;
+    if (l.prix && stable(l.prix) !== stable(e.prix)) chg.prix = l.prix;
+    if (l.vars) { const v = fusionVars(e.vars, l.vars); if (stable(v) !== stable(e.vars)) chg.vars = v; }
     if (!Object.keys(chg).length) return;
     maj++;
     if (simuler) return;
@@ -3365,11 +3485,13 @@ function fusionBanque(lignes, simuler, mode = "fusion") {
   });
   if (ancien) {
     const connus = new Set(banque().map(e => e.cle));
-    ancien.filter(b => b.mc && connus.has(cleStockee(b))).forEach(b => {
+    // Fichier d'avant 1.5.1, sans ces colonnes : les notes d'ici sont gardées
+    const garder = ["mc", ...(lignes.colNotes ? [] : ["note", "prix"]), ...(lignes.colVars ? [] : ["vars"])];
+    ancien.filter(b => garder.some(k => b[k]) && connus.has(cleStockee(b))).forEach(b => {
       const cle = cleStockee(b);
       let n = entreeDe(cle);
       if (!n) { const e = banque().find(x => x.cle === cle); n = { nom: e.nom, cle, menage: e.menage, rec: false }; S.banque.push(n); }
-      if (!n.mc) n.mc = b.mc;  // l'image du fichier passe avant
+      garder.forEach(k => { if (b[k] && !n[k]) n[k] = b[k]; });  // l'image du fichier passe avant
     });
   }
   if (!simuler && (ajout || maj || ancien)) sauverBanque();
@@ -3788,6 +3910,12 @@ document.addEventListener("click", e => {
   const etD = t.closest && t.closest(".et.a-d");
   if (etD) { etD.classList.toggle("ouvert"); return; }
   if (t.id === "ic-pop") return fermerIconesIng();   // toucher le fond grisé de la fenêtre des icônes
+  const seg = t.closest && t.closest("[data-pop-seg]");
+  if (seg) { seg.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === seg)); vibrer("pas"); return; }
+  const vAvis = t.closest && t.closest("[data-va-avis]");
+  if (vAvis) return changerAvis(+vAvis.dataset.vaAvis);
+  const va = t.closest && t.closest("[data-va]");
+  if (va) return ouvrirVariete(+va.dataset.va);
   if ($("#menu-tri") && !t.closest("#menu-tri") && !t.closest("[data-act='trier']")) fermerTri();
   // le petit menu de l'appui long se ferme au clic suivant (après avoir fait ce qu'on a touché dedans)
   const ml = $("#menu-long"); if (ml) setTimeout(() => ml.remove(), 0);
@@ -3974,6 +4102,8 @@ document.addEventListener("click", e => {
     case "bq-rec-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { rec: !e.rec }); majBanque(); } break; }
     case "bq-icones": ouvrirIconesIng(); break;
     case "ic-fermer": fermerIconesIng(); break;
+    case "bq-prix": ouvrirPrix(); break;
+    case "va-suppr": supprimerVariete(); break;
     case "bq-liste": { const e = banque().find(x => x.cle === S.bq.detail); if (e) basculerListe(e); break; }
     case "bq-suppr":
       if (S.bq.suppr === S.bq.detail) supprimerIngredient(S.bq.detail);
@@ -4057,6 +4187,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "fichier" && e.target.files[0]) importerFichier(e.target.files[0]);
   if (e.target.id === "f-tex" && e.target.files.length) importerTextures([...e.target.files]);
   if (e.target.id === "bq-nom") renommerIngredient(S.bq.detail, e.target.value);
+  if (e.target.id === "bq-note") garderNote();
 });
 // Revenir dans la case d'ajout rouvre la liste déroulante (elle se ferme quand on touche ailleurs)
 document.addEventListener("focusin", e => { if (e.target.id === "ajout-art") majSuggArt(); });
@@ -4066,6 +4197,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "q-aj" && S.aj) { S.aj.q = e.target.value; majAjoutRes(); }
   if (e.target.id === "ajout-art") majSuggArt();
   if (e.target.id === "q-bq") majBanque();
+  if (e.target.id === "bq-note") suivreNote(e.target.value);
   if (e.target.id === "tex-q") { texQ = e.target.value; $("#tex-grille").innerHTML = grilleTex(); }
   if (e.target.id === "cp-ing") majSuggCp();
   if (e.target.id === "f-variante") { S.fo.variante = e.target.value; majSousTitre(); }
@@ -4120,7 +4252,11 @@ appuiLong(".barre-r [data-bascule]", el => {
 appuiLong(".bq-t[data-bq-ouvrir]", commanderBanque);
 appuiLong(".et[data-etape]", cocherEtape);
 // Courses : toucher le nom d'un article ne fait rien (seule la case coche, choix du propriétaire) ; l'appui long ouvre sa fiche
-appuiLong(".it [data-art-fiche]", el => ouvrirArtFiche(el.dataset.artFiche));
+// (celle de la banque s'il y est, avec ses notes ; sinon le choix du rayon pour cette liste)
+appuiLong(".it [data-art-fiche], .pl [data-art-fiche]", el => {
+  const nom = el.dataset.artFiche, cle = cleBanque(nom);
+  if (banque().some(e => e.cle === cle)) ouvrirFicheBanque(cle); else ouvrirArtFiche(nom);
+});
 // Appui long sur l'onglet Recettes : Ingrédients (la banque) et Nouvelle recette
 appuiLong('#tabs button[data-tab="recettes"]', el => {
   const b = el.getBoundingClientRect(), m = document.createElement("div");
@@ -4164,6 +4300,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "cp-ing") { e.preventDefault(); cpIngredient(e.target.value); return; }
   if (e.key === "Escape" && $("#cp-ecran")) { fermerCompleter(); return; }
   if (e.key === "Enter" && e.target.id === "bq-nom") { e.preventDefault(); e.target.blur(); return; }
+  if ((e.key === "Enter" && ["pop-prix", "pop-nom"].includes(e.target.id)) || (e.key === "Escape" && $("#ic-pop"))) { e.preventDefault(); fermerIconesIng(); return; }
   if (e.key === "Enter" && e.target.id === "bqa-nom") { e.preventDefault(); validerAjoutBanque(); return; }
   // Échap ferme une fiche, mais pas le formulaire (pour ne pas perdre une saisie)
   if (e.key === "Escape" && $("#modal").innerHTML && !$("#modal").dataset.form) fermer();
