@@ -1,5 +1,12 @@
 # Foodix — journal des nouveautés
 
+## 1.5.0 — 2026-12-19
+- Mes livres de recettes : Réglages › Mes livres (ajouter un titre, renommer, supprimer).
+- Source d'une recette (Modifier › Plus de détails) : ligne qui se déroule sur place, un de mes livres avec sa page, ou un texte libre.
+- Dans un livre, « Ajouter une recette » : choisir une recette, taper sa page, puis passer à la suivante.
+- Toucher un livre, dans Réglages ou dans une fiche, montre ses recettes rangées par page.
+- Excel : colonnes Source et Page, onglet Livres.
+
 ## 1.4.3 — 2026-12-19
 - Réglages dans l’ordre commun à toutes mes applis : Recettes, Cuisine, puis Affichage › Données › Compte › À propos.
 - Cuisine : nombre de personnes par défaut (repris à chaque nouvelle liste), écran qui reste allumé en cuisinant (oui / non), son des minuteurs (oui / non).

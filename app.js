@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.4.3";
+const VERSION = "1.5.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -43,7 +43,7 @@ const COLONNES = [
   ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"],
   ["prix", "Prix", 7, "niv"], ["difficulte", "Difficulté", 11, "niv"], ["temps", "Temps", 9, "niv"], ["maitrise", "Maîtrise", 13, "niv"],
   ["portions", "Portions", 9, "nombre"], ["ingredients", "Ingrédients", 70, "liste"],
-  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"]
+  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["source", "Source", 24], ["page", "Page", 7, "page"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"]
 ];
 
 // Mode démo (adresse qui finit par ?demo) : données gardées dans ce navigateur
@@ -2049,6 +2049,171 @@ function ouvrirFiltres() {
 
 /* ---------- 6. Fiche recette (mini pop-up) ---------- */
 
+/* ---------- Mes livres de recettes (1.5.0) ----------
+   S.prefs.livres = liste de titres. Une recette garde le titre en clair (r.source, r.page) : lisible dans l'Excel,
+   et rien n'est perdu si le livre est retiré. Contrepartie : renommer un livre réécrit ses recettes. */
+const livres = () => [...(S.prefs.livres || [])].sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
+const livreDe = txt => txt ? livres().find(l => norm(l) === norm(txt)) : undefined;
+const recettesDuLivre = l => S.recettes.filter(r => r.source && norm(r.source) === norm(l))
+  .sort((a, b) => (parseInt(a.page) || 1e6) - (parseInt(b.page) || 1e6) || parNom(a, b));
+const texteSource = r => esc(r.source) + (r.page ? ` <i>p. ${esc(r.page)}</i>` : "");
+const ligneSource = r => !r.source ? "" : livreDe(r.source)
+  ? `<button class="source" data-livre="${esc(livreDe(r.source))}" data-depuis="${esc(r.id)}">${icone("book")}<span>${texteSource(r)}</span>${icone("right")}</button>`
+  : `<div class="source">${icone("book")}<span>${texteSource(r)}</span></div>`;
+
+function ouvrirLivres() {
+  ["recette", "archive"].forEach(k => delete $("#modal").dataset[k]);
+  const l = livres();
+  $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Mes livres">
+    <button class="retour" data-act="reglages">‹ Réglages</button>
+    <h2 class="titre-r">Mes livres</h2>
+    <div class="lv-aj"><input class="saisie" id="lv-nom" placeholder="Titre du livre" aria-label="Titre du livre" enterkeyhint="done"><button class="btn pri" data-act="livre-ajouter">${icone("plus")}Ajouter</button></div>
+    ${l.length ? `<div class="oc-l">${l.map(t => `<button class="oc lv" data-livre="${esc(t)}">${icone("book")}<span class="nm">${esc(t)}</span><span class="n">${recettesDuLivre(t).length || ""}</span>${icone("right")}</button>`).join("")}</div>` : ""}
+  </div></div>`;
+}
+function ajouterLivre() {
+  const c = $("#lv-nom"), t = c.value.trim().replace(/\s+/g, " ");
+  if (!t) return c.focus();
+  if (livreDe(t)) return toast("Ce livre est déjà dans la liste");
+  S.prefs.livres = [...(S.prefs.livres || []), t]; sauverPrefs(); vibrer("ajout");
+  sansAnim(ouvrirLivres); $("#lv-nom").focus();
+}
+function sansAnim(f) {
+  f();
+  const x = $("#modal .fiche"); if (x) { x.style.animation = "none"; x.parentElement.style.animation = "none"; }
+}
+
+// Un livre : ses recettes par page. « depuis » = la fiche d'où l'on vient, sinon Réglages › Mes livres
+let livreDepuis = "";
+function ouvrirLivre(t, depuis = "", renommer = false) {
+  livreDepuis = depuis;
+  ["recette", "archive"].forEach(k => delete $("#modal").dataset[k]);
+  const o = depuis && recette(depuis);
+  $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="${esc(t)}">
+    <button class="retour" data-act="livre-retour">‹ ${o ? esc(o.nom) : "Mes livres"}</button>
+    <div class="lv-hd">${renommer ? `<input class="saisie" id="lv-titre" value="${esc(t)}" data-avant="${esc(t)}" aria-label="Titre du livre" enterkeyhint="done">` : `<h2 class="titre-r">${esc(t)}</h2>`}
+      <button class="ib" data-act="menu3" aria-label="Plus d'actions">${icone("more")}</button></div>
+    <div class="menu3" id="menu3" hidden><button data-act="livre-renommer">${icone("pen")}Renommer</button>
+      <button class="danger" data-act="livre-suppr">${icone("trash")}Supprimer</button></div>
+    <div class="lrd-c"><button type="button" class="lrd-b" data-act="lrd" aria-expanded="false">${icone("plus")}<span>Ajouter une recette</span>${icone("down")}</button>
+      <div class="lrd" hidden><div id="lv-pend"></div><input class="saisie lrd-q" placeholder="Chercher une recette…" aria-label="Chercher une recette"><div class="lrd-l"></div></div></div>
+    <div id="lv-recs"></div>
+  </div></div>`;
+  $("#modal").livre = t; majLivre();
+  if (renommer) { const c = $("#lv-titre"); c.focus(); c.select(); }
+}
+// Le nouveau titre est pris en quittant la case (comme le nom d'un ingrédient dans la banque)
+function renommerLivre(c) {
+  const avant = c.dataset.avant, t = c.value.trim().replace(/\s+/g, " ");
+  if (!t || t === avant) return;
+  if (norm(t) !== norm(avant) && livreDe(t)) { c.value = avant; return toast("Ce livre est déjà dans la liste"); }
+  const l = recettesDuLivre(avant);
+  S.prefs.livres = (S.prefs.livres || []).map(x => x === avant ? t : x); sauverPrefs();
+  l.forEach(r => { r.source = t; r.maj = Date.now(); });
+  if (l.length) ecrireRecettes(l);
+  c.dataset.avant = t; $("#modal").livre = t;
+  toast("Livre renommé");
+}
+function supprimerLivre() {
+  const t = $("#modal").livre, avant = S.prefs.livres || [];
+  S.prefs.livres = avant.filter(x => x !== t); sauverPrefs(); vibrer("retire");
+  ouvrirLivres();
+  toast("Livre supprimé", () => { S.prefs.livres = [...(S.prefs.livres || []).filter(x => x !== t), t]; sauverPrefs(); if ($(".fiche[aria-label='Mes livres']")) sansAnim(ouvrirLivres); });
+}
+
+/* Lignes déroulantes : une case pour filtrer + une liste, dépliées sur place (un seul « .lrd » par fenêtre) */
+const drOuvert = () => $("#modal .lrd:not([hidden])");
+function basculerDr(ouvrir) {
+  const d = $("#modal .lrd"), b = $("#modal [data-act='lrd']"); if (!d) return;
+  if (!ouvrir) validerPageLivre();
+  d.hidden = !ouvrir; b.setAttribute("aria-expanded", ouvrir);
+  if (!ouvrir) { const p = $("#lv-pend"); if (p) p.innerHTML = ""; return; }
+  const c = d.querySelector(".lrd-q"), libre = c.id === "f-src-q" && !livreDe($("#f-source").value) ? $("#f-source").value : "";
+  c.value = libre; delete c.dataset.tape;   // texte libre déjà choisi : repris pour le corriger, sans filtrer la liste
+  majDr(); c.focus(); c.select();
+  d.parentElement.scrollIntoView({ block: "nearest" });
+}
+function majDr() {
+  const d = drOuvert(); if (!d) return;
+  const c = d.querySelector(".lrd-q"), txt = c.value.trim().replace(/\s+/g, " "), q = c.dataset.tape ? norm(txt) : "";
+  const opt = (attr, img, nom, n = "", cls = "") => `<button type="button" class="lrd-o ${cls}" ${attr}>${img}<span class="nm">${nom}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
+  let h;
+  if (c.id === "f-src-q") {
+    const act = $("#f-source").value, choisi = livreDe(act);
+    h = livres().filter(x => !q || norm(x).includes(q)).map(x => opt(`data-src="${esc(x)}"`, icone("book"), esc(x), x === choisi ? icone("check") : "")).join("");
+    if (q && !livreDe(txt)) h += opt(`data-src="${esc(txt)}"`, icone("pen"), `Utiliser « ${esc(txt)} »`, "", "libre");
+    if (act && !q) h += opt(`data-src=""`, icone("x"), "Aucune source", "", "libre");
+    h ||= `<div class="sub">Écris une source. Tes livres s'ajoutent dans Réglages.</div>`;
+  } else {
+    const t = $("#modal").livre;
+    h = S.recettes.filter(r => norm(r.source || "") !== norm(t) && (!q || norm(r.nom).includes(q))).sort(parNom)
+      .map(r => opt(`data-lv-rec="${esc(r.id)}"`, dishImg(r, 22), esc(r.nom), esc(r.source || ""))).join("") || `<div class="sub">Aucune recette.</div>`;
+  }
+  const l = d.querySelector(".lrd-l"); l.innerHTML = h; l.scrollTop = 0;
+}
+
+// Formulaire : texte libre ou un de mes livres ; la case « page » n'existe que pour un livre
+function majSource() {
+  const c = $("#f-source"); if (!c) return;
+  const v = c.value, b = $("#modal").brouillon || {};
+  $("#f-page-l").hidden = !(livreDe(v) || (b.page && v && norm(b.source || "") === norm(v)));  // livre retiré de la liste : sa page reste
+  const n = $("#f-src-t"); n.textContent = v || "Source"; n.classList.toggle("rien", !v);
+}
+function choisirSource(v) {
+  if (norm(v) !== norm($("#f-source").value)) $("#f-page").value = "";   // la page était celle de l'ancien livre
+  $("#f-source").value = v; basculerDr(false); majSource(); vibrer("pas");
+  if (livreDe(v)) $("#f-page").focus();
+}
+function lireSource(r) {
+  // Enregistrer avec la ligne encore ouverte : ce qui vient d'être tapé compte
+  const c = $("#f-src-q"), tape = drOuvert() && c.dataset.tape ? c.value.trim() : "", src = $("#f-source").value, t = tape || src;
+  const p = $("#f-page-l").hidden || norm(t) !== norm(src) ? "" : $("#f-page").value.trim().replace(/^p(age|\.)?\s*/i, "");
+  if (t) r.source = livreDe(t) || t; else delete r.source;
+  if (t && p) r.page = p; else delete r.page;
+}
+
+// Écran d'un livre : recettes rangées par page, et ajout à la chaîne (recette, page, recette suivante…)
+function majLivre() {
+  const l = recettesDuLivre($("#modal").livre);
+  $("#lv-recs").innerHTML = l.map(r => `<button class="ligne" data-fiche="${esc(r.id)}">${dishImg(r, 28)}<span class="nm">${esc(r.nom)}</span><span class="lv-p">${r.page ? "p. " + esc(r.page) : ""}</span></button>`).join("") || `<div class="sub">Aucune recette de ce livre.</div>`;
+}
+function ajouterAuLivre(id) {
+  const r = recette(id), t = $("#modal").livre; if (!r) return;
+  const avant = [r.source, r.page];
+  validerPageLivre();
+  r.source = t; delete r.page; ecrireRecette(r); vibrer("ajout");
+  $("#lv-pend").innerHTML = `<label class="lv-pend">${dishImg(r, 22)}<span class="nm">${esc(r.nom)}</span>p.<input class="saisie" id="lv-page" data-id="${esc(id)}" inputmode="numeric" enterkeyhint="next" aria-label="Page"></label>`;
+  const c = $("#modal .lrd-q"); c.value = ""; majDr(); majLivre(); $("#lv-page").focus();
+  toast(avant[0] ? "Source remplacée" : "Recette ajoutée", () => {
+    const x = recette(id); if (!x) return;
+    ["source", "page"].forEach((k, i) => { if (avant[i]) x[k] = avant[i]; else delete x[k]; });
+    ecrireRecette(x);
+    if (!$("#lv-recs")) return;
+    const p = $("#lv-page"); if (p && p.dataset.id === id) $("#lv-pend").innerHTML = "";
+    majLivre(); majDr();
+  });
+}
+function validerPageLivre() {
+  const c = $("#lv-page"), r = c && recette(c.dataset.id); if (!r) return;
+  const p = c.value.trim().replace(/^p(age|\.)?\s*/i, "");
+  if (p === (r.page || "")) return;
+  if (p) r.page = p; else delete r.page;
+  ecrireRecette(r); majLivre();
+}
+document.addEventListener("input", e => { if (e.target.matches(".lrd-q")) { e.target.dataset.tape = "1"; majDr(); } });
+document.addEventListener("change", e => { if (e.target.id === "lv-page") validerPageLivre(); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || !e.target.matches) return;
+  if (e.target.matches(".lrd-q")) { e.preventDefault(); const o = e.target.dataset.tape && e.target.value.trim() && $("#modal .lrd-o"); if (o) o.click(); }   // Entrée : 1re proposition
+  if (e.target.id === "lv-page") { e.preventDefault(); validerPageLivre(); $("#lv-pend").innerHTML = ""; $("#modal .lrd-q").focus(); }
+});
+document.addEventListener("change", e => { if (e.target.id === "lv-titre") renommerLivre(e.target); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  if (e.target.id === "lv-nom") { e.preventDefault(); ajouterLivre(); }
+  if (e.target.id === "lv-titre") { e.preventDefault(); renommerLivre(e.target); sansAnim(() => ouvrirLivre($("#modal").livre, livreDepuis)); }
+});
+
 function ouvrirFiche(id) {
   const r = S.recettes.find(x => x.id === id);
   if (!r) return fermer();
@@ -2105,6 +2270,7 @@ function ouvrirFiche(id) {
       ${ings ? `<ul class="ings">${ings}</ul>` : `<div class="sub">Aucun ingrédient.</div>`}</div>
     ${etapes ? `<div class="fi-p" data-p="et" hidden>${listeEtapes(r)}</div>` : ""}
     ${r.notes ? `<p class="notes">${esc(r.notes)}</p>` : ""}
+    ${ligneSource(r)}
     ${/^https?:\/\//.test(r.lien || "") ? `<a class="lien" href="${esc(r.lien)}" target="_blank" rel="noopener">${icone("link")}Voir la recette en ligne</a>` : ""}
     ${estBase(r) ? (etapes ? `<div class="gros">${btnCuis}</div>` : "") : `<div class="gros">${assemblable(r) ? `<button class="btn fi-asm" data-act="assembler">${icone("utensils")}Assembler</button>` : ""}${etapes ? btnCuis : ""}
       ${menuEnCours() && menuEnCours().repas.some(x => x.id === r.id)
@@ -2515,6 +2681,9 @@ function ouvrirFormulaire(brouillon, titre) {
         <div class="fo-tags">${ldTag("saison")}${ldTag("origine")}${ldTag("preparation")}</div>
         <div class="fo-niv">${niveaux}</div>
         <div class="fo-notes">
+          <div class="fo-src"><button type="button" class="lrd-b" data-act="lrd" aria-expanded="false">${icone("book")}<span id="f-src-t"></span>${icone("down")}</button><label id="f-page-l" hidden>p.<input class="saisie" id="f-page" inputmode="numeric" value="${esc(r.page)}" aria-label="Page"></label>
+            <input type="hidden" id="f-source" value="${esc(r.source)}"></div>
+          <div class="lrd" hidden><input class="saisie lrd-q" id="f-src-q" placeholder="Livre, personne…" aria-label="Chercher ou écrire une source" enterkeyhint="done"><div class="lrd-l"></div></div>
           <input class="saisie" id="f-lien" type="url" placeholder="Lien vers la recette" value="${esc(r.lien)}" aria-label="Lien">
           <textarea class="saisie" id="f-notes" rows="2" placeholder="Notes : astuces, ce qui a plu…" aria-label="Notes">${esc(r.notes)}</textarea></div>
       </div>
@@ -2523,7 +2692,7 @@ function ouvrirFormulaire(brouillon, titre) {
   </div></div>`;
   m.brouillon = r; // gardé à côté du formulaire jusqu'à l'enregistrement
   rendreTriable($("#f-ings"), ".li:not(.ajout)", $(".fo-corps"));
-  majSections();
+  majSections(); majSource();
   $("#f-ings").addEventListener("pointerup", () => setTimeout(() => { const aj = $("#f-ings .li.ajout"); if (aj && aj.nextElementSibling) $("#f-ings").appendChild(aj); majSections(); }, 30));
   rendreTriable($("#f-etapes"), ".le:not(.ajout)", $(".fo-corps"));
   majIcEtapes();
@@ -2654,6 +2823,7 @@ function lireFormulaire() {
   const lien = $("#f-lien").value.trim(), notes = $("#f-notes").value.trim();
   if (lien) r.lien = lien; else delete r.lien;
   if (notes) r.notes = notes; else delete r.notes;
+  lireSource(r);
   const et = lireEtapes();
   if (et.length) r.etapes = et; else delete r.etapes;
   return r;
@@ -2869,6 +3039,7 @@ function ouvrirReglages() {
     avant: uid ? [
       { titre: "Recettes", lignes: [
         { nom: "Ordre des catégories", ouvrir: ouvrirOrdreCats },
+        { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: ouvrirLivres },
         { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter }
       ] },
       { titre: "Cuisine", lignes: [
@@ -2953,13 +3124,14 @@ function versCase(type, k, v) {
   if (type === "niv") return v ? NIVEAUX[k][v - 1] : "";
   if (type === "liste") return (v || []).join("; ");
   if (type === "etapes") return etapesVersCase(v);
+  if (type === "page") return /^\d+$/.test(v || "") ? +v : v || "";
   return v ?? "";
 }
 // Colonnes des onglets « Ingrédients » et « Produits ménagers » (Type : seulement relu dans les anciens fichiers « Banque d'ingrédients »)
 const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
-const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, lien: 24, notes: 40, etapes: 60, id: 28 };
-const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "prix", "portions", "suggeres"]);
+const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, id: 28 };
+const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "prix", "portions", "suggeres", "page"]);
 const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
 // Dessin (balise <img> de ingImg / dishImg) -> PNG 32 px aux pixels nets, pour l'Excel (qui lisse les petites images)
@@ -3032,6 +3204,7 @@ async function classeurRecettes() {
     return { famille: f, variantes: l.map(r => r.variante || r.nom).join("; "), communs: (l[0].ingredients || []).filter(t => l.every(x => (x.ingredients || []).includes(t))).join("; ") };
   });
   if (fams.length) ajouterFeuille(wb, "Familles", [{ header: "Famille", key: "famille", width: 20 }, { header: "Variantes", key: "variantes", width: 36 }, { header: "Ingrédients communs", key: "communs", width: 90 }], fams, { hauteur: HAUTEUR_XL, figer: 1 });
+  if (livres().length) ajouterFeuille(wb, "Livres", [{ header: "Titre", key: "titre", width: 44 }, { header: "Nb", key: "nb", width: 6, centre: true }], livres().map(t => ({ titre: t, nb: recettesDuLivre(t).length || "" })), { hauteur: HAUTEUR_XL, figer: 1 });
   return wb;
 }
 // true si le fichier est parti (le module de Réglages en garde la date pour le rappel de sauvegarde)
@@ -3100,6 +3273,12 @@ function lireBanque(wb) {
     const menageF = nomF.startsWith("produits menager") ? true : nomF.startsWith("ingredient") ? false : nomF.startsWith("banque") ? undefined : null;
     if (menageF !== null) lireUneBanque(wb, ws, menageF, out);
   });
+  return out;
+}
+// Onglet « Livres » : les titres que je n'ai pas encore. Aucun mode d'import n'en retire.
+function lireLivres(wb) {
+  const ws = wb.worksheets.find(w => norm(w.name) === "livres"), out = [];
+  if (ws) ws.eachRow((rang, n) => { const t = String(valeurCase(rang.getCell(1).value)).trim(); if (n > 1 && t && !livreDe(t) && !out.some(x => norm(x) === norm(t))) out.push(t); });
   return out;
 }
 // Image posée dans une ligne (1re colonne) -> data URL. ExcelJS les range à part : ancrage (ligne) + fichier du classeur.
@@ -3305,17 +3484,18 @@ async function importerFichier(fichier) {
   box.innerHTML = `<div class="infos">Lecture du fichier…</div>`;
   try {
     const wb = await lireClasseur(fichier);
-    const lignes = lireRecettes(wb), bq = lireBanque(wb);
+    const lignes = lireRecettes(wb), bq = lireBanque(wb), lv = lireLivres(wb);
     if (!lignes.length && !bq.length) { box.innerHTML = `<div class="infos">Aucune recette trouvée (il faut une colonne « Nom »).</div>`; return; }
     await imagesVersTextures(bq);
     const res = {};
     ["ajout", "fusion", "remplacer"].forEach(m => { res[m] = { r: fusionRecettesSi(lignes, true, m), b: fusionBanqueSi(bq, true, m) }; });
-    importEnAttente = { lignes, bq, res };
+    importEnAttente = { lignes, bq, lv, res };
     const n = (x, un, plusieurs) => x + " " + (x > 1 ? plusieurs : un);
     const detail = m => {
       const { r, b } = res[m], t = [];
       if (r.ajout) t.push("+" + n(r.ajout, "recette", "recettes"));
       if (b.ajout) t.push("+" + n(b.ajout, "article", "articles"));
+      if (lv.length) t.push("+" + n(lv.length, "livre", "livres"));
       if (m !== "ajout") { if (r.maj) t.push(n(r.maj, "recette modifiée", "recettes modifiées")); if (b.maj) t.push(n(b.maj, "article modifié", "articles modifiés")); }
       if (m === "remplacer") { if (r.suppr) t.push(n(r.suppr, "recette supprimée", "recettes supprimées")); if (b.retire) t.push(n(b.retire, "article retiré", "articles retirés")); if (b.efface) t.push(n(b.efface, "réglage effacé", "réglages effacés")); }
       return t.join(" · ") || "Rien ne change";
@@ -3329,7 +3509,7 @@ async function importerFichier(fichier) {
 function confirmerImport(el) {
   if (!importEnAttente) return;
   const mode = el && el.dataset.mode || "fusion";
-  const { lignes, bq, res } = importEnAttente;
+  const { lignes, bq, lv, res } = importEnAttente;
   if (mode === "remplacer" && !el.dataset.sur) {
     const { r, b } = res.remplacer, t = [];
     if (r.suppr) t.push(`supprimer ${r.suppr} recette${r.suppr > 1 ? "s" : ""}`);
@@ -3352,6 +3532,7 @@ function confirmerImport(el) {
     appliquerIcones();
   }
   const b = fusionBanqueSi(bq, false, mode);  // après les recettes : les ingrédients des nouvelles recettes sont déjà connus
+  if (lv.length) { S.prefs.livres = [...(S.prefs.livres || []), ...lv]; sauverPrefs(); }
   importEnAttente = null;
   fermer(); render();
   const t = [`${r.ajout + r.maj} recettes`];
@@ -3738,6 +3919,10 @@ document.addEventListener("click", e => {
   const bascule = t.closest("[data-bascule]");
   if (bascule) { const k = bascule.dataset.bascule; S.f[k] = !S.f[k]; vibrer("pas"); return flip("#liste [data-k]", renderRecettes); }
   if ($("#modal").dataset.form && clicFormulaire(t)) return;
+  const lvr = t.closest("[data-livre]");
+  if (lvr) return ouvrirLivre(lvr.dataset.livre, lvr.dataset.depuis || "");
+  const dro = t.closest(".lrd-o");
+  if (dro) return "src" in dro.dataset ? choisirSource(dro.dataset.src) : ajouterAuLivre(dro.dataset.lvRec);
   const el = t.closest("[data-act]");
   // Menu ⋯ ouvert : un clic n'importe où ailleurs le referme
   const m3 = $("#menu3");
@@ -3767,6 +3952,11 @@ document.addEventListener("click", e => {
     case "bq-menage-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { menage: !e.menage, rayon: "" }); majBanque(); } break; }
     case "banque": ouvrirBanque(); break;
     case "completer": ouvrirCompleter(); break;
+    case "lrd": basculerDr(!drOuvert()); break;
+    case "livre-ajouter": ajouterLivre(); break;
+    case "livre-renommer": ouvrirLivre($("#modal").livre, livreDepuis, true); break;
+    case "livre-suppr": supprimerLivre(); break;
+    case "livre-retour": { const c = $("#lv-titre"); if (c) renommerLivre(c); livreDepuis && recette(livreDepuis) ? ouvrirFiche(livreDepuis) : ouvrirLivres(); break; }
     case "ajouter-banque": ajouterDepuisBanque(); break;
     case "bqa-type": bqa.menage = !!el.dataset.v; bqa.rayon = ""; majAjoutBanque(); break;
     case "bqa-rayon": bqa.rayon = el.dataset.v; majAjoutBanque(); break;
@@ -3962,6 +4152,7 @@ document.addEventListener("keydown", e => {
   // Listes de l'appli : Entrée valide la nouvelle valeur, Échap referme
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-ld-txt]")) { e.preventDefault(); ldValider(); return; }
   if (e.key === "Escape" && ldOuvert) { fermerLd(); return; }
+  if (e.key === "Escape" && drOuvert()) { basculerDr(false); return; }
   if (e.key === "Enter" && e.target.id === "f-variante") { e.preventDefault(); fermerVariante(); return; }
   // Entrée dans un ingrédient : nouvelle ligne juste en dessous (comme une liste au clavier)
   const li = e.target.closest && e.target.closest("#f-ings .li");
@@ -4006,6 +4197,7 @@ function fermerDessus() {
   const petit = ["#menu3", "#var-menu"].map(s => $(s)).find(m => m && !m.hidden);
   if (petit) { petit.hidden = true; return; }
   if (ldOuvert) return fermerLd();
+  if (drOuvert()) return basculerDr(false);
   const notes = $(".ni-ecran [data-ni='retour']");
   if (notes) return notes.click();
   const sous = $(".rc-ecran .rc-retour-b");   // Thème, Nouveautés
@@ -4065,7 +4257,7 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
 }
 
 // Mode démo uniquement : accès pour les tests automatiques (préparer et vérifier un fichier Excel)
-if (MODE_DEMO) window.foodixTest = { S, lireBanque, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, cocher, masquer, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
+if (MODE_DEMO) window.foodixTest = { S, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, cocher, masquer, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
 
 appliquerIcones();
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();
