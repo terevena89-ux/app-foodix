@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.4.2";
+const VERSION = "1.4.3";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -275,7 +275,7 @@ function ecouter() {
     majSynchro(snap.metadata);
     const recu = snap.docs.map(d => d.data());
     if (JSON.stringify(recu) !== JSON.stringify(S.recettes)) { S.recettes = recu; if (!snap.metadata.fromCache) migrerTags(); rerendre(); }   // migrations : jamais sur une copie locale, elle peut être périmée
-    if (!S.pret) { S.pret = true; render(); setTimeout(rappelExport, 3000); }
+    if (!S.pret) { S.pret = true; render(); }
   }, err => { console.error(err); if (!S.pret) ecranSansAcces(err); else toast("Accès refusé aux données"); }));
   arrets.push(onSnapshot(collMenus(), snap => {
     const recu = snap.docs.map(d => d.data()).sort((a, b) => a.cree - b.cree);
@@ -746,7 +746,11 @@ function tirerPrefere(r) {
 const nouveauRepas = r => ({ id: r.id, side: veutAccomp(r) ? (tirerPrefere(r) || tirerAccomp(accompsPris())) : null });
 
 // Une liste de courses vide (les plats acceptés, les articles ajoutés, ce qui est coché)
-const creerListe = () => ({ id: "m" + Date.now(), cree: Date.now(), pers: S.prefs.pers, repas: [], ajouts: [], coches: {}, dispo: {} });
+// Réglage « Personnes par défaut » : repris à chaque nouvelle liste
+const creerListe = () => {
+  if (S.prefs.persDefaut && S.prefs.pers !== S.prefs.persDefaut) { S.prefs.pers = S.prefs.persDefaut; sauverPrefs(); }
+  return { id: "m" + Date.now(), cree: Date.now(), pers: S.prefs.pers, repas: [], ajouts: [], coches: {}, dispo: {} };
+};
 // La liste en cours, créée si besoin (premier ajout)
 function listeEnCours() {
   let m = menuEnCours();
@@ -2191,6 +2195,7 @@ function cocherEtape(li) {
 // Écran « Cuisiner » : les étapes en gros, ingrédients repliés en haut ; l'écran du tel reste allumé
 let veille = null;
 async function garderAllume(oui) {
+  if (lireLocal("fx-veille", "oui") === "non") oui = false;   // réglage « Écran allumé en cuisinant »
   try {
     if (oui && !veille && navigator.wakeLock && document.visibilityState === "visible") { veille = await navigator.wakeLock.request("screen"); veille.addEventListener("release", () => { veille = null; }); }
     if (!oui && veille) { const v = veille; veille = null; await v.release(); }
@@ -2232,7 +2237,7 @@ function lancerMinuteur(s, nom) {
   vibrer("ajout"); majMinuteurs();
 }
 function bip() {
-  if (!sonMinu) return;
+  if (!sonMinu || lireLocal("fx-son", "oui") === "non") return;
   try { [0, .35, .7].forEach(t => { const o = sonMinu.createOscillator(), g = sonMinu.createGain(); o.frequency.value = 880; g.gain.value = .25; o.connect(g).connect(sonMinu.destination); o.start(sonMinu.currentTime + t); o.stop(sonMinu.currentTime + t + .2); }); } catch (e) { /* */ }
 }
 function majMinuteurs() {
@@ -2813,49 +2818,73 @@ function appliquerTheme() {
   document.documentElement.dataset.theme = c === "auto" ? (SOMBRE.matches ? "sombre" : "clair") : c;
 }
 SOMBRE.addEventListener("change", appliquerTheme); // le téléphone passe en sombre le soir : on suit si « Auto »
-const THEMES = [["auto", "Auto", "Suit le téléphone ou le PC"], ["clair", "Clair", ""], ["sombre", "Sombre", "Ardoise et pastel"]];
+// Réglages : sections dessinées par reglages-communs.js (même ordre dans toutes mes applis)
+const blocSync = document.createElement("div");
+blocSync.className = "reg";
+blocSync.innerHTML = `<span>Synchro</span><span id="sync" class="sync"></span>`;
+const siConnecte = f => () => uid ? f() : (toast("Connecte-toi d'abord"), false);
+// Avant 1.4.3 la date du dernier export était dans fx-dernier-export : passée une fois au module
+if (+lireLocal("fx-dernier-export", 0)) {
+  if (!lireLocal("rc-" + NOM_APPLI, "")) ecrireLocal("rc-" + NOM_APPLI, JSON.stringify({ sauvegarde: +lireLocal("fx-dernier-export", 0) }));
+  try { localStorage.removeItem("fx-dernier-export"); localStorage.removeItem("fx-rappel-export"); } catch (e) { /* stockage bloqué */ }
+}
+
+ReglagesCommuns.init({
+  appli: NOM_APPLI, nom: "Foodix", version: VERSION,
+  classes: { titre: "sect", ligne: "reg", valeur: "val", segments: "seg", bouton: "btn", boutons: "rg-btns", nombre: "rg-nombre",
+    panneau: "fiche", tete: "fi-hd", teteTitre: "titre-r", retour: "ib" },
+  classeEcran: "voile",
+  icone: nom => nom === "chevron" ? icone("right") : nom === "exporter" ? icone("download") : nom === "importer" ? icone("upload") : "",
+  theme: { lire: () => lireLocal("fx-theme", "auto"), changer: v => { ecrireLocal("fx-theme", v); appliquerTheme(); } },
+  notes: siConnecte(() => NotesIdees.ouvrir(S.idees, sauverIdees)),
+  excel: { exporter: siConnecte(exporter), importer: siConnecte(() => $("#fichier").click()) },
+  compte: { info: () => uid ? S.compte : "Pas connecté", synchro: blocSync, deconnecter: MODE_DEMO ? null : siConnecte(deconnecter) },
+  reinit: { cles: ["fx-theme", "fx-anim", "fx-vibr", "fx-icones", "fx-veille", "fx-son", "fx-compact", "fx-regroupe", "fx-tri", "fx-replies", "fx-panneau", "fx-lc", "fx-lp"] },
+  pret: () => S.pret && !MODE_DEMO && S.recettes.length > 0,
+  // La touche retour est gérée par fermerDessus()
+  garde: { ouvrir: () => null, fermer: () => {} },
+  apres: () => majSynchro()
+});
+// Réglages de cet appareil gardés en « oui » / « non »
+const interLocal = (nom, cle, apres = () => {}) => ({ nom, interrupteur: true, lire: () => lireLocal(cle, "oui") !== "non", changer: v => { ecrireLocal(cle, v ? "oui" : "non"); apres(); } });
 
 function ouvrirReglages() {
   importEnAttente = null;
   ["recette", "archive"].forEach(k => delete $("#modal").dataset[k]);
-  const th = THEMES.find(t => t[0] === lireLocal("fx-theme", "auto")) || THEMES[0];
-  const anim = lireLocal("fx-anim", "completes"), vibr = lireLocal("fx-vibr", "oui");
   $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Réglages">
     <div class="fi-hd"><h2 class="titre-r" style="flex:1">Réglages</h2><button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <div class="sect">Apparence</div>
-    <button class="reg" data-act="themes"><span>Thème</span><span class="val">${th[1]} ›</span></button>
-    <button class="reg" data-act="icones"><span>Icônes</span><span class="val">${styleIcones() === "perso" ? "Perso" : "Foodix"} ›</span></button>
-    <div class="reg"><span>Animations</span><span class="seg">
-      <button class="${anim === "completes" ? "on" : ""}" data-act="anim" data-v="completes">Complètes</button>
-      <button class="${anim === "simples" ? "on" : ""}" data-act="anim" data-v="simples">Simples</button></span></div>
-    <div class="reg"><span>Vibrations</span><span class="seg">
-      <button class="${vibr === "oui" ? "on" : ""}" data-act="vibr" data-v="oui">Oui</button>
-      <button class="${vibr === "non" ? "on" : ""}" data-act="vibr" data-v="non">Non</button></span></div>
-    ${uid ? `<div class="sect">Recettes</div>
-    <button class="reg" data-act="ordre-cats"><span>${icone("rows")} Ordre des catégories</span><span class="val">›</span></button>
-    <button class="reg" data-act="completer"><span>${icone("pen")} Compléter mes recettes</span><span class="val">${(() => { const n = S.recettes.filter(r => Object.values(GROUPES_CP).some(g => g.manque(r))).length; return n ? n + " à compléter ›" : "›"; })()}</span></button>
-    <div class="sect">Idées</div>
-    <button class="reg" data-act="idees"><span>Notes</span><span class="val">›</span></button>
-    <div class="sect">Excel</div>
-    <button class="reg" data-act="exporter"><span>${icone("download")} Exporter</span><span class="val">${depuisExport()} ›</span></button>
-    <label class="reg"><span>${icone("upload")} Importer</span><span class="val">›</span><input type="file" id="fichier" accept=".xlsx" hidden></label>
-    <div id="imp"></div>
-    ${S.avantImport && Array.isArray(S.avantImport.recettes) ? `<button class="reg" data-act="restaurer-import"><span>${icone("history")} Restaurer avant l'import</span><span class="val">${dateCourte(S.avantImport.quand)} ›</span></button>` : ""}
-    <div class="sect">Compte</div>
-    <div class="reg"><span class="sub" style="overflow:hidden;text-overflow:ellipsis">${esc(S.compte)}</span>${MODE_DEMO ? "" : `<button class="btn" data-act="deconnexion">Se déconnecter</button>`}</div>
-    <div class="reg"><span>Synchro</span><span id="sync" class="sync"></span></div>` : ""}
-    <div class="version">Version ${VERSION}</div>
+    <div id="reglages-communs"></div>
+    <input type="file" id="fichier" accept=".xlsx" hidden>
   </div></div>`;
-  majSynchro();
-}
-
-function ouvrirThemes() {
-  const c = lireLocal("fx-theme", "auto");
-  $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Thème">
-    <button class="retour" data-act="reglages">‹ Réglages</button>
-    <h2 class="titre-r">Thème</h2>
-    ${THEMES.map(([v, nom, desc]) => `<button class="choix ${v === c ? "on" : ""}" data-act="theme" data-v="${v}"><span class="rond"></span><span><b>${nom}</b>${desc ? `<small>${desc}</small>` : ""}</span></button>`).join("")}
-  </div></div>`;
+  const imp = document.createElement("div");   // résultat de l'import, sous les boutons Excel
+  imp.id = "imp";
+  let restaurer = null;
+  if (uid && S.avantImport && Array.isArray(S.avantImport.recettes)) {
+    restaurer = document.createElement("button");
+    restaurer.className = "reg"; restaurer.dataset.act = "restaurer-import";
+    restaurer.innerHTML = `<span>Restaurer avant l'import</span><span class="val">${dateCourte(S.avantImport.quand)} ›</span>`;
+  }
+  const aCompleter = () => { const n = S.recettes.filter(r => Object.values(GROUPES_CP).some(g => g.manque(r))).length; return n ? n + " à compléter" : ""; };
+  ReglagesCommuns.dessiner($("#reglages-communs"), {
+    avant: uid ? [
+      { titre: "Recettes", lignes: [
+        { nom: "Ordre des catégories", ouvrir: ouvrirOrdreCats },
+        { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter }
+      ] },
+      { titre: "Cuisine", lignes: [
+        { nom: "Personnes par défaut", nombre: { min: 1, max: 12 }, lire: () => S.prefs.persDefaut || S.prefs.pers, changer: v => { S.prefs.persDefaut = v; sauverPrefs(); } },
+        interLocal("Écran allumé en cuisinant", "fx-veille"),
+        interLocal("Son des minuteurs", "fx-son")
+      ] }
+    ] : [],
+    affichage: [
+      { nom: "Icônes", valeur: () => styleIcones() === "perso" ? "Perso" : "Foodix", ouvrir: ouvrirIcones },
+      { nom: "Animations", choix: [["completes", "Complètes"], ["simples", "Simples"]], lire: () => lireLocal("fx-anim", "completes"),
+        changer: v => { ecrireLocal("fx-anim", v); document.documentElement.dataset.anim = v; } },
+      navigator.vibrate ? interLocal("Vibration", "fx-vibr", () => vibrer("coche")) : null
+    ],
+    donnees: [{ element: imp }, restaurer ? { element: restaurer } : null]
+  });
 }
 
 // Icônes : style de CET appareil (comme le thème) ; les textures, elles, sont synchronisées
@@ -3005,23 +3034,11 @@ async function classeurRecettes() {
   if (fams.length) ajouterFeuille(wb, "Familles", [{ header: "Famille", key: "famille", width: 20 }, { header: "Variantes", key: "variantes", width: 36 }, { header: "Ingrédients communs", key: "communs", width: 90 }], fams, { hauteur: HAUTEUR_XL, figer: 1 });
   return wb;
 }
-// Date du dernier export (par appareil) : seule vraie sauvegarde hors de Firebase, d'où le rappel au-delà de 30 jours
-const JOUR = 864e5;
-const joursDepuisExport = () => { const t = +lireLocal("fx-dernier-export", 0); return t ? Math.floor((Date.now() - t) / JOUR) : null; };
-function depuisExport() {
-  const j = joursDepuisExport();
-  return j === null ? "jamais" : j === 0 ? "aujourd'hui" : j === 1 ? "hier" : "il y a " + j + " j";
-}
-function rappelExport() {
-  if (MODE_DEMO || !S.recettes.length) return;
-  const j = joursDepuisExport(), vu = +lireLocal("fx-rappel-export", 0);
-  if ((j === null || j > 30) && Date.now() - vu > 7 * JOUR) { ecrireLocal("fx-rappel-export", String(Date.now())); toast(j === null ? "Pense à exporter une copie Excel" : "Dernier export Excel il y a " + j + " jours"); }
-}
-async function exporter(btn) {
-  btn.disabled = true;
-  try { await telechargerClasseur(await classeurRecettes(), NOM_APPLI); ecrireLocal("fx-dernier-export", String(Date.now())); toast("Fichier téléchargé"); const v = btn.querySelector(".val"); if (v) v.textContent = depuisExport() + " ›"; }
-  catch (e) { console.error(e); toast("Export impossible, réessaie"); }
-  finally { btn.disabled = false; }
+// true si le fichier est parti (le module de Réglages en garde la date pour le rappel de sauvegarde)
+async function exporter() {
+  toast("Préparation du fichier…");
+  try { await telechargerClasseur(await classeurRecettes(), NOM_APPLI); toast("Fichier téléchargé"); return true; }
+  catch (e) { console.error(e); toast("Export impossible, réessaie"); return false; }
 }
 
 // --- Import : fusionne le fichier avec mes recettes ---
@@ -3827,15 +3844,9 @@ document.addEventListener("click", e => {
     case "recharger": location.reload(); break;
     case "aller-recettes": changerOnglet("recettes"); break;
     case "reglages": ouvrirReglages(); break;
-    case "themes": ouvrirThemes(); break;
     case "icones": ouvrirIcones(); break;
     case "icones-style": ecrireLocal("fx-icones", el.dataset.v); appliquerIcones(); render(); ouvrirIcones(); break;
     case "tex-effacer": effacerTextures(); break;
-    case "idees": NotesIdees.ouvrir(S.idees, sauverIdees); break;
-    case "theme": ecrireLocal("fx-theme", el.dataset.v); appliquerTheme(); ouvrirThemes(); break;
-    case "vibr": ecrireLocal("fx-vibr", el.dataset.v); vibrer("coche"); ouvrirReglages(); break;
-    case "anim": ecrireLocal("fx-anim", el.dataset.v); document.documentElement.dataset.anim = el.dataset.v; ouvrirReglages(); break;
-    case "exporter": exporter(el); break;
     case "confirmer-import": confirmerImport(el); break;
     case "restaurer-import": restaurerAvantImport(el); break;
     case "favori": basculerFavori(); break;
@@ -3845,7 +3856,6 @@ document.addEventListener("click", e => {
     case "tri-reset": choisirTri("categorie"); break;
     case "regroupe": S.regroupe = !S.regroupe; ecrireLocal("fx-regroupe", S.regroupe ? "1" : "0"); vibrer("pas"); fermerTri(); majListe(); break;
     case "nouvelle-q": nouvelle(S.f.q.trim().replace(/^./, c => c.toUpperCase())); break;
-    case "ordre-cats": ouvrirOrdreCats(); break;
     case "ordre-defaut": delete S.prefs.ordreCats; sauverPrefs(); vibrer("pas"); ouvrirOrdreCats(); break;
     case "effacer-q": S.f.q = ""; renderRecettes(); break;
     case "fermer": if (formModifie() && !el.dataset.force) { demanderAbandon(); break; }
@@ -3980,7 +3990,7 @@ document.addEventListener("keydown", e => {
 const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || atelierOuvert());
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -3998,6 +4008,8 @@ function fermerDessus() {
   if (ldOuvert) return fermerLd();
   const notes = $(".ni-ecran [data-ni='retour']");
   if (notes) return notes.click();
+  const sous = $(".rc-ecran .rc-retour-b");   // Thème, Nouveautés
+  if (sous) return sous.click();
   const md = $("#modal");
   if (md.innerHTML) {
     const retour = md.querySelector(".retour");  // sous-écran (ex. Thème) : on remonte d'un cran

@@ -1,5 +1,10 @@
 # Foodix — journal des nouveautés
 
+## 1.4.3 — 2026-12-19
+- Réglages dans l’ordre commun à toutes mes applis : Recettes, Cuisine, puis Affichage › Données › Compte › À propos.
+- Cuisine : nombre de personnes par défaut (repris à chaque nouvelle liste), écran qui reste allumé en cuisinant (oui / non), son des minuteurs (oui / non).
+- Rappel de sauvegarde Excel réglable (Jamais / 2 sem. / 1 mois), Nouveautés (ce journal), Réinitialiser cet appareil.
+
 ## 1.4.2 — 2026-12-04
 - Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
 - Quitter une fiche modifiée (retour, croix, toucher à côté) demande « Enregistrer / Ne pas enregistrer / Continuer à modifier ».

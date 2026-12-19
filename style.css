@@ -373,7 +373,14 @@ button.dr:active, .dr-l:active, .dr-b:active { background: var(--creux); }
 
 /* Petit panneau des listes déroulantes sur téléphone (module champs-mobile.js) :
    il reprend les couleurs de l'appli, et suit donc le thème clair / sombre. */
-.pm-voile, .ni-ecran { --pm-fond: var(--carte); --pm-texte: var(--encre); --pm-discret: var(--discret); --pm-trait: var(--trait); --pm-accent: var(--accent); --pm-champ: var(--creux); --pm-appui: var(--accent-doux); --pm-police: var(--texte); }
+.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--carte); --pm-texte: var(--encre); --pm-discret: var(--discret); --pm-trait: var(--trait); --pm-accent: var(--accent); --pm-champ: var(--creux); --pm-appui: var(--accent-doux); --pm-police: var(--texte); --rc-fond: var(--carte); --rc-danger: var(--danger); }
+/* Réglages (reglages-communs.js) */
+#reglages-communs, .rc-ecran .rc-corps > div, .rc-ecran .rc-corps > div > div { display: flex; flex-direction: column; gap: 6px; }
+#reglages-communs .seg button[aria-pressed="true"] { background: var(--carte); color: var(--encre); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.rg-btns { display: flex; gap: 8px; }
+.rg-btns .btn { flex: 1; justify-content: center; }
+.rg-nombre { width: 56px; height: 30px; text-align: center; border: 1px solid var(--trait); border-radius: 7px; background: var(--carte); color: var(--encre); font: inherit; }
+.rc-ecran.voile { z-index: 50; background: var(--voile); }
 
 /* ---------- v0.6.0 : Menu = propositions, Courses = nouvelle liste / parcourir / précédente ---------- */
 .spacer { flex: 1; }
