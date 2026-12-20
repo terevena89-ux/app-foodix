@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -551,6 +551,9 @@ function rerendre() {
 
 function render() {
   if (S.partage && S.pret) return prendrePartage();
+  const crs = !estPC() && S.onglet === "courses";
+  document.body.classList.toggle("crs-on", crs); document.body.classList.toggle("crs-mag", crs && enMagasin());
+  if (S.bulle && !crs && !estPC()) fermerBulle();
   if (estPC()) { renderCote(); renderRecettes(); renderPanneau(); majCadre(); return; }
   const m = menuEnCours();
   const titres = {
@@ -583,6 +586,7 @@ document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preven
 document.addEventListener("gesturestart", e => e.preventDefault());
 
 function renderConnexion() {
+  document.body.classList.remove("crs-on", "crs-mag");
   $("#titre").textContent = "Foodix";
   $("#sub").textContent = "";
   $("#main").innerHTML = `<div class="vide">Connecte-toi pour retrouver tes recettes<br>sur le téléphone et le PC.
@@ -597,7 +601,6 @@ const estPC = () => largePC.matches;
 const zid = () => estPC() ? "#pzone" : "#main";   // où dessiner Courses / Menu
 const zl = () => $(zid());
 S.ponglet = lireLocal("fx-ponglet", "courses");
-S.compact = lireLocal("fx-compact", "") === "1";   // liste de courses compacte (cet appareil)
 let panneauOuvert = lireLocal("fx-panneau", "1") === "1";
 
 function appliquerPC() {
@@ -1248,7 +1251,7 @@ const cleAjout = a => "perso|" + norm(a);
 function articles(m) {
   const map = new Map();
   const idx = new Map(banque().map(e => [e.cle, e]));
-  m.repas.filter(x => !x.fait).forEach(x => [x.id, ...accompsDe(x)].forEach(id => {
+  m.repas.filter(x => !x.fait && !x.hors).forEach(x => [x.id, ...accompsDe(x)].forEach(id => {
     const r = recette(id); if (!r) return;
     const pers = m.pers || 2;
     // Chaque ligne avec son échelle (ex. recette pour 2, on est 4 : ×2).
@@ -1307,135 +1310,421 @@ function dejaPris(m, e) {
   return v;
 }
 const estPris = (m, e) => dejaPris(m, e) === true;
-// Retiré d'un glissement, et la recette n'en demande pas plus depuis
-function estMasque(m, e) {
-  const v = (m.masques || {})[e.cle];
-  return !!v && (v === true || e.qte == null || v + PRECIS >= e.qte);
+const couvre = (v, e) => !!v && (v === true || e.qte == null || v + PRECIS >= e.qte);
+// Retiré de la liste, et la recette n'en demande pas plus depuis
+const estMasque = (m, e) => couvre((m.masques || {})[e.cle], e);
+const cleArt = e => e.ajout ? cleBanque(e.nom) : e.cle.split("|")[0];   // même clé que dans la banque
+
+// De côté : m.cote = { clé : { n nom, q quantité, u unité, s ce que les plats demandaient, t date, r rayon choisi } }.
+// Gardé d'une liste à l'autre. s = 0 : plus aucun plat derrière ; un plat qui en redemande le fait revenir.
+function etatsCourses(m) {
+  const o = { liste: [], panier: [], questions: [], jai: [], cote: [], retires: 0 };
+  if (!m) return o;
+  const cote = m.cote || {}, dispo = m.dispo || {}, revenus = new Set();
+  articles(m).forEach(e => {
+    const c = cote[e.cle];
+    if (c) { if (couvre(c.s, e)) return; revenus.add(e.cle); }
+    if (estMasque(m, e)) { o.retires++; return; }
+    e.pris = dejaPris(m, e);
+    if (e.pris === true) o.panier.push(e);
+    else if (e.placard && !e.ajout && dispo[e.cle] !== "non") (dispo[e.cle] === "oui" ? o.jai : o.questions).push(e);
+    else o.liste.push(e);
+  });
+  o.cote = Object.entries(cote).filter(([cle]) => !revenus.has(cle))
+    .map(([cle, c]) => ({ cle, nom: c.n, qte: c.q ?? null, unite: c.u || "", t: c.t || 0 })).sort((a, b) => b.t - a.t);
+  return o;
 }
+const partiel = e => typeof e.pris === "number" && e.pris > 0;
+const resteA = e => partiel(e) ? e.qte - e.pris : e.qte;   // ce qui manque encore
+const texteArt = (nom, qte, unite) => qte != null ? fmtQty(qte, unite) + " " + nom : nom;
+const platsListe = m => ((m && m.repas) || []).map((x, i) => ({ x, i, r: recette(x.id) })).filter(o => !o.x.fait && o.r);
+
+// Réglages › Liste de courses (cet appareil)
+const OPT_C = { col: "1", art: "touche", anim: "simple", bul: "contour", duo: "ens" };
+const optC = k => lireLocal("fx-c-" + k, OPT_C[k]);
+
+// « Je pars » : l'étape En magasin est propre à cet appareil et à cette liste ; elle survit à une fermeture de l'appli
+const enMagasin = () => { const m = menuEnCours(); return !!m && lireLocal("fx-mag", "") === m.id; };
+function allerMagasin(oui) {
+  fermerBulle();
+  ecrireLocal("fx-mag", oui ? menuEnCours().id : "");
+  vibrer(oui ? "gros" : "pas"); placardOuvert = false;
+  render(); if (!estPC()) window.scrollTo(0, 0); else zl().scrollTop = 0;
+  const d = $(".c-def");
+  if (d) d.animate([{ opacity: 0, transform: animOK() ? `translateX(${oui ? 40 : -40}px)` : "none" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
+}
+
+let placardOuvert = false;
+let animsC = 0, retardC = false;   // animations en cours : on ne redessine pas sous leurs pieds (une synchro peut tomber au milieu)
+let ordrePanier = [];              // dernier pris en haut du panier
+
+/* Morceaux d'écran */
+const pilC = (c, act, ics, n, nom) => `<button class="c-pil ${c} ${n ? "" : "vide"}" data-c="${act}" aria-label="${nom}">${ics}${n ? `<span class="c-ct">${n}</span>` : ""}</button>`;
+function teteCourses(m, et) {
+  if (enMagasin()) {
+    const reste = et.liste.length + et.questions.length, tot = reste + et.panier.length, p = tot ? et.panier.length / tot : 0;
+    const g = `calc((100% - 92px) * ${p.toFixed(4)})`;
+    return `<div class="c-h"><button class="ib" data-c="prep" aria-label="Retour">${icone("left")}</button><h2>En magasin</h2></div>
+      <div class="c-route"><div class="c-rt"><i style="width:${g}"></i><button class="c-flag ${p === 1 ? "fini" : ""}" data-c="effacer" aria-label="Terminer">${icone("drapeau")}</button>${pilC("cad", "panier", icone("cart"), et.panier.length, "Panier").replace("<button", `<button style="left:${g}"`)}</div>${pilC("mis", "cote", icone("clock"), et.cote.length, "De côté")}</div>`;
+  }
+  const dans = new Set([...et.liste, ...et.questions].map(cleArt)), b = banque();
+  const nb = f => b.filter(e => f(e) && dans.has(e.cle)).length;
+  const rec = optC("duo") === "moit"
+    ? `<div class="c-duo">${pilC("rec", "rec", icone("boucle"), nb(e => e.rec), "Récurrents")}${pilC("men", "men", icone("spray"), nb(e => e.menage), "Ménager")}</div>`
+    : pilC("rec dbl", "rec", icone("boucle") + icone("spray"), nb(e => e.rec || e.menage), "Récurrents et ménager");
+  return `<div class="c-h prep"><h2>Préparer une liste</h2>${estPC() ? "" : `<button class="ib" data-act="reglages" aria-label="Réglages">${icone("gear")}</button>`}<button class="ib" data-act="courses-plus" aria-label="Plus d'actions">${icone("more")}</button></div>
+    <div class="c-pils">${pilC("plt", "plats", icone("casserole"), platsListe(m).filter(o => !o.x.hors).length, "Plats")}${rec}${pilC("mis", "cote", icone("clock"), et.cote.length, "De côté")}</div>`;
+}
+const ligneC = (e, mag) => `<div class="c-li" data-k="${esc(e.cle)}"><div class="c-der">De côté${icone("clock")}</div><div class="c-c">${mag ? `<button class="c-cb" aria-label="Pris">${icone("check")}</button>` : ""}<span class="c-ico">${imgIng(e.nom, 24)}${icone("check")}</span><span class="c-tx"><span class="c-n">${esc(e.nom)}</span>${partiel(e) ? `<small>${esc(fmtQty(e.pris, e.unite))} déjà pris</small>` : ""}</span>${e.qte != null ? `<span class="c-q num">${esc(fmtQty(resteA(e), e.unite))}</span>` : ""}</div></div>`;
+const parNomC = l => l.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+const sectionC = (titre, l, mag) => l.length ? `<section class="c-ray"><h3 data-k="h:${esc(titre)}">${esc(titre)}</h3><div class="c-gr">${parNomC(l).map(e => ligneC(e, mag)).join("")}</div></section>` : "";
+const motPlac = `${icone("placard")}<span class="c-mot">J'en ai</span>`, motAch = `${icone("cart")}<span class="c-mot">Acheter</span>`;
+function blocPlacard(m, et) {
+  const dispo = m.dispo || {}, rep = [...et.jai, ...et.liste.filter(e => e.placard && !e.ajout && dispo[e.cle] === "non")];
+  if (!et.questions.length && !rep.length) return "";
+  const nom = e => `${imgIng(e.nom, 22)}<span class="c-n" data-c="fiche" data-k="${esc(e.cle)}">${esc(e.nom)}</span>`;
+  return `<div class="c-av ${et.questions.length ? "" : "bas"}" data-k="placard"><button class="c-avt ${placardOuvert ? "o" : ""}" data-c="placard" aria-expanded="${placardOuvert}">${icone("placard")}<span>${et.questions.length ? "Déjà au placard ?" : "Placard"}</span>${et.jai.length ? `<em>${et.jai.length}</em>` : ""}${rep.length ? icone("down") : ""}</button>`
+    + parNomC(et.questions).map(e => `<div class="c-lp" data-k="${esc(e.cle)}">${nom(e)}<button data-c="jai" aria-label="J'en ai">${motPlac}</button><button class="a" data-c="acheter" aria-label="Acheter">${motAch}</button></div>`).join("")
+    + (placardOuvert ? parNomC(rep).map(e => { const v = dispo[e.cle]; return `<div class="c-lp rep">${nom(e)}<span class="c-sg"><button class="${v === "oui" ? "on" : ""}" data-c="dispo" data-v="oui" data-k="${esc(e.cle)}" aria-label="J'en ai">${motPlac}</button><button class="a ${v === "non" ? "on" : ""}" data-c="dispo" data-v="non" data-k="${esc(e.cle)}" aria-label="Acheter">${motAch}</button></span></div>`; }).join("") : "")
+    + `</div>`;
+}
+function corpsCourses(m, et) {
+  const mag = enMagasin(), par = {};
+  et.liste.forEach(e => (par[e.rayon] ??= []).push(e));
+  const rayons = AISLE_ORDER.map(a => sectionC(aisleLabel(a), par[a] || [], mag)).join("");
+  const reste = et.liste.length + et.questions.length;
+  if (!reste && et.panier.length) return `<div class="c-fin">Tout est pris<button class="c-tch" data-c="effacer">Terminer</button></div>` + (mag ? "" : blocPlacard(m, et));
+  if (mag) return rayons + sectionC("Au placard ?", et.questions, true) || `<div class="c-fin">Liste vide</div>`;
+  if (!reste && !et.jai.length) return `<div class="c-vd"><p>Liste vide</p><button class="c-tch" data-c="plats">${icone("casserole")}Choisir des plats</button><button class="c-tch s" data-c="rec">${icone("boucle")}Récurrents</button><button class="c-tch s" data-c="men">${icone("spray")}Ménager</button></div>`;
+  return et.questions.length ? blocPlacard(m, et) + rayons : rayons + blocPlacard(m, et);
+}
+const boutonPars = et => { const n = et.liste.length + et.questions.length; return n || et.panier.length ? `<button class="c-tch" data-c="mag">${icone("cart")}${et.panier.length ? "Reprendre" : "Je pars"}</button>` : ""; };
 
 function renderCourses() {
-  const m = menuEnCours();
-  // ce qui était tapé dans le champ d'ajout reste (la liste peut se redessiner quand l'autre appareil modifie quelque chose)
-  const champ = $("#ajout-art"), tape = champ ? champ.value : "", avaitFocus = !!champ && document.activeElement === champ;
-  const ajout = `<div class="ajout-art"><div class="srow"><label class="cherche">${icone("plus")}<input id="ajout-art" placeholder="Ajouter un article" autocomplete="off" enterkeyhint="done"></label>
-    <button class="fab" data-act="ajouter-art" aria-label="Ajouter">${icone("check")}</button>
-    <button class="ib compact-b ${S.compact ? "on" : ""}" data-act="compact" aria-label="Liste compacte" aria-pressed="${!!S.compact}">${icone("rows")}</button>
-    <button class="ib compact-b" data-act="courses-plus" aria-label="Plus d'actions">${icone("more")}</button></div><div class="deroul" id="sugg-art"></div></div>`;
-  const finir = () => { // remet le champ comme il était
-    const c = $("#ajout-art"); if (!c || !tape) return;
-    c.value = tape; majSuggArt(); if (avaitFocus) c.focus();
-  };
-  if (!m) { zl().innerHTML = ajout + `<div class="vide">Liste vide.<br>Ajoute des articles ci-dessus, ou des plats depuis l'onglet Menu.</div>`; return finir(); }
-  const dispo = m.dispo || {};
-  const groupes = {}, placard = [];
-  // Un article « souvent au placard » reste à part tant que je n'ai pas dit « il me faut » ; alors il rejoint son rayon.
-  let nbMasques = 0;
-  articles(m).forEach(e => {
-    if (estMasque(m, e)) { nbMasques++; return; }  // retiré d'un glissement (ingrédient d'une recette)
-    e.pris = dejaPris(m, e);  // true, un nombre (une partie déjà prise) ou 0
-    if (e.placard && !e.ajout && dispo[e.cle] !== "non") placard.push(e);
-    else (groupes[e.rayon] ??= []).push(e);
-  });
-  // Entièrement pris : quitte son rayon pour le bloc « Dans le panier », replié tout en bas
-  const coches = {}, panier = [];
-  for (const a in groupes) {
-    groupes[a] = groupes[a].filter(e => e.pris === true ? (coches[e.cle] = true, panier.push(e), false) : true);
-    if (!groupes[a].length) delete groupes[a];
+  let el = $(".crs[data-mode]");
+  const m = menuEnCours(), mag = enMagasin(), mode = mag ? "mag" : "prep";
+  if (el && el.dataset.mode === mode && (animsC || (gliC && gliC.on))) { retardC = true; return; }
+  retardC = false;
+  if (!el || el.dataset.mode !== mode || !zl().contains(el)) {   // sinon on garde la case Ajouter telle quelle : le clavier reste ouvert
+    zl().innerHTML = `<div class="crs" data-mode="${mode}"><div class="c-tete"></div><div class="c-def"></div>${mag ? "" : `<div class="c-pied"><input id="ajout-art" placeholder="Ajouter" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done"><span class="c-go"></span></div>`}</div>`;
+    el = $(".crs[data-mode]");
   }
-  // Une partie déjà prise : on affiche ce qui manque, et « 2 déjà pris » sous le nom
-  const partiel = e => typeof e.pris === "number" && e.pris > 0;
-  const reste = e => partiel(e) ? e.qte - e.pris : e.qte;
-  // Mode compact : sans les plats, mais « déjà pris » reste (sinon la quantité affichée trompe)
-  const sousNom = e => [partiel(e) ? fmtQty(e.pris, e.unite) + " déjà pris" : "", ...(S.compact ? [] : e.recettes)].filter(Boolean).join(" · ");
-  const ligne = e => `<div class="it ${coches[e.cle] ? "fait" : ""}" data-k="${esc(e.cle)}" ${e.ajout ? `data-ajout="${esc(e.nom)}"` : ""}>
-      <button class="cb" data-coche="${esc(e.cle)}" aria-label="${coches[e.cle] ? "Pas encore pris" : "Pris"}">${coches[e.cle] ? icone("check") : ""}</button>
-      ${imgIng(e.nom, 18)}<span class="w" data-art-fiche="${esc(e.nom)}"><span class="nm">${esc(e.nom)}</span>${sousNom(e) ? `<span class="for">${esc(sousNom(e))}</span>` : ""}</span>
-      <span class="q num">${esc(fmtQty(reste(e), e.unite))}</span>
-      ${e.ajout && !e.enBanque ? `<button class="ib" data-art-banque="${esc(e.nom)}" aria-label="Ajouter à la banque">${icone("carrot")}</button>` : ""}
-      ${e.ajout ? `<button class="ib" data-retirer-art="${esc(e.nom)}" aria-label="Retirer">${icone("x")}</button>` : ""}
-      ${!e.ajout ? `<button class="ib souris" data-masquer="${esc(e.cle)}" aria-label="Retirer de cette liste">${icone("x")}</button>` : ""}
-      ${e.placard && !e.ajout ? `<button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="oui" aria-label="Finalement je l'ai (remettre au placard)">${icone("box")}</button>` : ""}</div>`;
-  // Une ligne : coche = je l'ai (la ligne disparaît), panier = il me faut (rejoint son rayon)
-  const lignePlacard = e => `<div class="pl" data-k="${esc(e.cle)}">${imgIng(e.nom, 18)}<span class="w" data-art-fiche="${esc(e.nom)}"><span class="nm">${esc(e.nom)}</span>${e.recettes.length && !S.compact ? `<span class="for">${esc(e.recettes.join(" · "))}</span>` : ""}</span><span class="q num">${esc(fmtQty(e.qte, e.unite))}</span>
-      <button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="oui" aria-label="Je l'ai">${icone("check")}</button>
-      <button class="ib" data-act="dispo" data-cle="${esc(e.cle)}" data-v="non" aria-label="Il me faut">${icone("cart")}</button></div>`;
-  const tri = l => l.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-  const cp = S.compact ? " compact" : "";
-  let html = "";
-  AISLE_ORDER.filter(a => groupes[a]).forEach(a => {
-    html += `<div class="rayon${cp}"><h3>${aisleLabel(a)}</h3>${tri(groupes[a]).map(ligne).join("")}</div>`;
+  el.className = `crs k${optC("col")} s-${optC("art")} ${mag ? "mag" : ""}`;
+  const et = etatsCourses(m);
+  el.querySelector(".c-tete").innerHTML = teteCourses(m, et);
+  el.querySelector(".c-def").innerHTML = corpsCourses(m || {}, et);
+  if (!mag) el.querySelector(".c-go").innerHTML = boutonPars(et);
+  majBulle(et);
+}
+// Les boutons du haut seuls (pendant qu'un article s'envole)
+function majTeteC() {
+  const t = $(".crs .c-tete"); if (!t) return;
+  const avant = [...t.querySelectorAll(".c-rt > i, .c-rt .cad")].map(n => n.getBoundingClientRect());
+  const et = etatsCourses(menuEnCours()); t.innerHTML = teteCourses(menuEnCours(), et);
+  const p = $(".crs .c-go"); if (p) p.innerHTML = boutonPars(et);
+  const [i, c] = t.querySelectorAll(".c-rt > i, .c-rt .cad");   // le caddie avance en douceur
+  if (c && avant[1] && animOK()) {
+    const ic = [i, c].find(n => n.classList.contains("cad")), tr = i === ic ? c : i, a = avant.find(r => r.height > 10) || avant[1];
+    const d = a.left - ic.getBoundingClientRect().left;
+    if (d) { ic.animate([{ transform: `translateX(${d}px)` }, { transform: "none" }], { duration: 450, easing: DOUX }); const w = tr.getBoundingClientRect().width; tr.animate([{ width: Math.max(0, w + d) + "px" }, { width: w + "px" }], { duration: 450, easing: DOUX }); }
+  }
+  marquerBulle();
+}
+
+/* Animations. Une animation sur un élément retiré ou une page cachée peut ne jamais finir : finC a toujours un délai de secours. */
+const dodo = ms => new Promise(r => setTimeout(r, ms));
+const finC = (a, ms) => Promise.race([a.finished.catch(() => {}), dodo(ms + 250)]);
+const joue = (el, images, ms, opt = {}) => finC(el.animate(images, Object.assign({ duration: ms }, opt)), ms + (opt.delay || 0));
+const centre = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+const lignesC = () => [...document.querySelectorAll(".c-def [data-k]")].filter(n => !n.matches("[data-c]"));
+const ligneDe = cle => [...document.querySelectorAll(".c-li")].find(n => n.dataset.k === cle);
+// Redessine : ce qui reste glisse de son ancienne place à la nouvelle
+function refaire() {
+  if (!$(".crs[data-mode]")) return render();
+  if (animsC || (gliC && gliC.on)) { retardC = true; return; }
+  const bloc = $(".c-av"), q0 = bloc && bloc.querySelector(".c-lp:not(.rep)") ? bloc.getBoundingClientRect() : null;
+  const avant = new Map(lignesC().map(n => [n.dataset.k, n.getBoundingClientRect()]));
+  if (q0 && !etatsCourses(menuEnCours()).questions.length) placardOuvert = false;
+  renderCourses();
+  if (!animOK()) return;
+  lignesC().forEach(n => {
+    const a = avant.get(n.dataset.k), b = n.getBoundingClientRect(); if (!a) return;
+    const x = a.left - b.left, y = a.top - b.top;
+    if (Math.abs(x) + Math.abs(y) > 1 && !(n.matches(".c-av") && q0 && n.matches(".bas"))) n.animate([{ translate: `${x}px ${y}px` }, { translate: "0 0" }], { duration: 240, easing: "cubic-bezier(.2,.8,.3,1)" });
   });
-  // Ce que j'ai peut-être déjà : replié en bas. Pour chacun : « je l'ai » ou « il me faut ».
-  const aVerifier = placard.filter(e => !dispo[e.cle]), dejaLa = placard.length - aVerifier.length;
-  if (aVerifier.length) html += `<details class="rayon placard${cp}" ${S.placardOuvert ? "open" : ""}><summary>${icone("right")}Peut-être au placard (${aVerifier.length})</summary>${tri(aVerifier).map(lignePlacard).join("")}</details>`;
-  if (dejaLa) html += `<button class="lien-btn remettre" data-act="placard-remettre">${icone("refresh")}${dejaLa} déjà au placard · remettre</button>`;
-  if (panier.length) html += `<details class="rayon placard panier${cp}" ${S.panierOuvert ? "open" : ""}><summary>${icone("right")}Dans le panier (${panier.length})</summary>${tri(panier).map(ligne).join("")}</details>`;
-  if (nbMasques) html += `<button class="lien-btn remettre" data-act="remettre-masques">${icone("refresh")}${nbMasques} ingrédient${nbMasques > 1 ? "s" : ""} retiré${nbMasques > 1 ? "s" : ""} · remettre</button>`;
-  zl().innerHTML = ajout + (html || `<div class="vide">Liste vide.<br>Ajoute des articles ci-dessus, ou des plats depuis l'onglet Menu.</div>`);
-  finir();
+  if (q0 && $(".c-av.bas")) tomberPlacard(q0);
+}
+async function animer(f) {
+  animsC++;
+  try { await f(); } catch (e) { console.error(e); } finally { animsC--; if (!animsC) { if ($(".crs[data-mode]")) refaire(); else retardC = false; } }
+}
+// Enlève une ligne tout de suite, les autres se resserrent
+function oterLigne(li) {
+  if (!li.isConnected) return;
+  const avant = new Map(lignesC().map(n => [n, n.getBoundingClientRect()])), s = li.closest(".c-ray");
+  li.remove(); if (s && !s.querySelector(".c-li")) s.remove();
+  if (animOK()) lignesC().forEach(n => { const a = avant.get(n), b = n.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top; if (x || y) n.animate([{ translate: `${x}px ${y}px` }, { translate: "0 0" }], { duration: 240, easing: "cubic-bezier(.2,.8,.3,1)" }); });
+}
+// Copie volante, posée par-dessus l'écran
+function copieVol(n) {
+  const r = n.getBoundingClientRect(), w = document.createElement("div"), g = n.cloneNode(true);
+  w.className = `c-vol crs k${optC("col")} s-${optC("art")}`;
+  Object.assign(w.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  Object.assign(g.style, { width: "100%", height: "100%", margin: 0, visibility: "" });
+  w.append(g); document.body.append(w); return w;
+}
+const vol = (w, images, ms, opt) => joue(w, images, ms, Object.assign({ fill: "both", easing: "cubic-bezier(.55,0,.9,.5)" }, opt)).then(() => w.remove());
+function grain(x, y, t, vx, vy, ms = 650) {
+  const p = document.createElement("i"); p.className = "c-grain";
+  Object.assign(p.style, { left: x + "px", top: y + "px", width: t + "px", height: t + "px" }); document.body.append(p);
+  joue(p, [{ transform: "none" }, { transform: `translate(${vx * .5}px,${vy}px)`, offset: .4, easing: "ease-in" }, { transform: `translate(${vx}px,${vy + 110}px)`, opacity: 0 }], ms, { easing: "ease-out" }).then(() => p.remove());
+}
+const bondit = (s, e = 1.14) => { const n = $(s); if (n && animOK()) n.animate([{ transform: "none" }, { transform: `scale(${e})` }, { transform: "none" }], { duration: 220 }); };
+
+// Pris : l'article part dans le caddie (Aspiré, Traînée ou Ruban)
+function prendre(li) {
+  const cle = li.dataset.k, m = menuEnCours(), e = m && !li.dataset.part && articles(m).find(x => x.cle === cle); if (!e) return;
+  li.dataset.part = "1";
+  animer(async () => {
+    m.coches = m.coches || {}; m.coches[cle] = marque(e);
+    ordrePanier = ordrePanier.filter(k => k !== cle).concat(cle);
+    vibrer("coche"); ecrireMenu(m);
+    const c = li.querySelector(".c-c"), s = li.closest(".c-ray"); c.classList.add("ok");
+    if (!animOK()) { await dodo(120); await joue(li, [{ opacity: 1 }, { opacity: 0 }], 150, { fill: "forwards" }); oterLigne(li); return majTeteC(); }
+    if (![...s.querySelectorAll(".c-li")].some(x => !x.dataset.part)) { const r = s.querySelector("h3").getBoundingClientRect(); for (let i = 0; i < 14; i++) grain(r.left + i * 11, r.top + 10, 6, Math.random() * 80 - 40, -20 - Math.random() * 45); }   // rayon fini
+    await dodo(170);
+    const cad = $(".c-pil.cad .ic"); if (!li.isConnected || !cad) return;
+    const ef = optC("anim"), but = centre(cad.getBoundingClientRect()), r = c.getBoundingClientRect(), o = centre(r), dx = but.x - o.x, dy = but.y - o.y;
+    let fini;
+    if (ef === "train") {
+      const w = copieVol(li.querySelector(".c-ico img")), p = centre(w.getBoundingClientRect()), x = but.x - p.x, y = but.y - p.y;
+      const iv = setInterval(() => { const z = w.getBoundingClientRect(); for (let i = 0; i < 2; i++) grain(z.left + Math.random() * z.width, z.top + Math.random() * z.height, 4, Math.random() * 24 - 12, -6, 420); }, 22);
+      fini = vol(w, [{ transform: "none" }, { transform: `translate(${x * .2 + 34}px,${y * .35}px) scale(1.3)`, offset: .45 }, { transform: `translate(${x}px,${y}px) scale(.5)` }], 470, { easing: "ease-in" }).then(() => clearInterval(iv));
+      c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }); await dodo(160);
+    } else {
+      if (ef === "ruban") {
+        const N = optC("col") === "2" ? 8 : 14;
+        fini = Promise.all([...Array(N)].map((_, i) => {
+          const w = copieVol(c), ox = (i + .5) * r.width / N, X = dx + r.width / 2 - ox;
+          w.style.clipPath = `inset(0 ${100 - (i + 1) * 100 / N}% 0 ${i * 100 / N}%)`; w.style.transformOrigin = `${ox}px 50%`;
+          return vol(w, [{ transform: "none" }, { transform: `translate(${X * .45}px,${dy * .25}px) scale(1,.75)`, offset: .45 }, { transform: `translate(${X}px,${dy}px) scale(.3,.1)` }], 330, { delay: i * 18, easing: "ease-in" });
+        }));
+      } else fini = vol(copieVol(c), [{ transform: "none" }, { transform: `translate(${dx}px,${dy}px) scale(.06)`, opacity: .5 }], 380);
+      c.style.visibility = "hidden"; await dodo(110);
+    }
+    oterLigne(li); await fini; majTeteC();
+    const ic = $(".c-pil.cad .ic"); if (ic) ic.animate([{ transform: "none" }, { transform: "translateY(3px) scale(1.3,.75)" }, { transform: "translateY(-6px)" }, { transform: "none" }], { duration: 280 });
+  });
+}
+function remettrePris(cle) {
+  const m = menuEnCours(); if (!m || !m.coches) return;
+  delete m.coches[cle]; vibrer("decoche"); ecrireMenu(m); fermerBulle(); refaire();
 }
 
-// « Je l'ai » / « Il me faut » pour un article du placard (valable pour cette liste seulement ; retoucher le même choix l'annule)
-function definirDispo(cle, v) {
-  const m = menuEnCours(); if (!m) return;
-  m.dispo = m.dispo || {};
-  const avant = m.dispo[cle];
-  if (avant === v) delete m.dispo[cle]; else m.dispo[cle] = v;
-  ecrireMenu(m); renderCourses();
-  if (m.dispo[cle] === "oui") { toast("Au placard", () => { const mm = actuel(m); mm.dispo = mm.dispo || {}; if (avant) mm.dispo[cle] = avant; else delete mm.dispo[cle]; ecrireMenu(mm); renderCourses(); }); }
+// De côté : « je le prendrai la prochaine fois ». Un article ajouté à la main quitte m.ajouts : tout est dans m.cote.
+function poserCote(m, e, suite = false) {
+  const r = (m.rayonsAjouts || {})[e.cle];
+  m.cote = Object.assign({}, m.cote, { [e.cle]: Object.assign({ n: e.nom, q: resteA(e) ?? null, u: e.unite || "", s: suite || e.ajout ? 0 : marque(e), t: Date.now() }, r ? { r } : {}) });
+  if (e.ajout) m.ajouts = (m.ajouts || []).filter(a => cleAjout(a) !== e.cle);
 }
-// Menu « ⋯ » des Courses : Parcourir, Nouvelle liste, Précédente
-function menuCourses(btn) {
-  if ($("#menu-long")) return;   // déjà ouvert : ce clic le referme
-  const b = btn.getBoundingClientRect(), m = document.createElement("div");
-  m.id = "menu-long"; m.className = "menu-tri menu-long";
-  m.innerHTML = `<button data-act="parcourir">${icone("grid")}<span>Parcourir</span></button><button data-act="nouvelle-liste">${icone("file-plus")}<span>Nouvelle liste</span></button>`
-    + (listeArchive() ? `<button data-act="archive">${icone("history")}<span>Liste précédente</span></button>` : "")
-    + `<button data-act="banque">${icone("carrot")}<span>Banque d'ingrédients</span></button>`;   // sur le tel, seul autre accès : appui long sur l'onglet Recettes
-  document.body.appendChild(m);
-  m.style.left = Math.max(8, b.right - m.offsetWidth) + "px"; m.style.top = (b.bottom + 6) + "px";
-  vibrer("pas");
+// Annuler une action : les champs touchés reprennent leur valeur (la liste a pu être remplacée par une synchro)
+function annulable(m, champs) {
+  const av = copie(Object.fromEntries(champs.map(k => [k, m[k] ?? null])));
+  return () => { const mm = actuel(m); champs.forEach(k => { if (av[k] === null) delete mm[k]; else mm[k] = copie(av[k]); }); ecrireMenu(mm); refaire(); };
+}
+const majuscule = s => s.charAt(0).toUpperCase() + s.slice(1);
+function mettreDeCote(cle) {
+  const m = menuEnCours(), e = m && articles(m).find(x => x.cle === cle); if (!e) return false;
+  e.pris = dejaPris(m, e); if (e.pris === true) e.pris = 0;
+  const an = annulable(m, ["cote", "ajouts"]);
+  poserCote(m, e); ecrireMenu(m); vibrer("retire");
+  toast(majuscule(e.nom) + " : de côté", an);
+  return true;
+}
+function remettreCote(cle) {
+  const m = menuEnCours(), c = m && (m.cote || {})[cle]; if (!c) return;
+  m.cote = Object.assign({}, m.cote); delete m.cote[cle];
+  if (!articles(m).some(e => e.cle === cle)) {
+    const t = texteArt(c.n, c.q ?? null, c.u || "");
+    m.ajouts = m.ajouts || []; if (!m.ajouts.includes(t)) m.ajouts.push(t);
+    if (c.r) m.rayonsAjouts = Object.assign({}, m.rayonsAjouts, { [cleAjout(t)]: c.r });
+  }
+  vibrer("ajout"); ecrireMenu(m); fermerBulle(); refaire();
 }
 
-// Sous le champ d'ajout : les articles de la banque qui correspondent à ce qu'on tape.
-// On y touche pour ajouter, ce qui évite d'écrire deux fois le même article de deux façons.
-function majSuggArt() {
-  const box = $("#sugg-art"), champ = $("#ajout-art");
-  if (!box || !champ) return;
-  const v = champ.value.trim(), q = norm(v);
-  if (!q) { box.innerHTML = ""; return; }
-  const m = menuEnCours(), deja = new Set(((m && m.ajouts) || []).map(cleBanque));
-  const tous = banque();
-  const l = tous.filter(e => correspond(e, q) && !deja.has(e.cle))
-    .sort((a, b) => (norm(a.court).startsWith(q) ? 0 : 1) - (norm(b.court).startsWith(q) ? 0 : 1) || b.recettes.length - a.recettes.length || parNom(a, b)).slice(0, 8);
-  const existe = tous.some(e => e.cle === cleBanque(v));
-  // Liste déroulante par-dessus la liste : icône + nom ; en bas, l'article tapé tel quel (liste seule, ou + banque)
-  box.innerHTML = l.map(e => `<button class="dr" data-sugg="${esc(e.cle)}">${ingImg(e.nom, 20, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span>${e.menage ? "<small>ménager</small>" : ""}</button>`).join("")
-    + (existe ? "" : `<div class="dr nouv"><button class="dr-l" data-act="ajouter-art">${icone("plus")}<span class="nm">« ${esc(v)} »</span></button><button class="dr-b" data-act="art-banque">${icone("carrot")}+ Banque</button></div>`);
+// Glisser vers la gauche (doigt ou souris)
+let gliC = null, gliFin = 0;
+document.addEventListener("pointerdown", ev => {
+  const c = ev.target.closest && ev.target.closest(".c-def .c-c"); if (!c || ev.button || c.parentNode.dataset.part) return;
+  gliC = { c, li: c.parentNode, x0: ev.clientX, y0: ev.clientY, w: c.offsetWidth, d: 0, id: ev.pointerId };
+});
+document.addEventListener("pointermove", ev => {
+  const g = gliC; if (!g || ev.pointerId !== g.id) return;
+  const d = ev.clientX - g.x0;
+  if (!g.on) {
+    if (Math.abs(ev.clientY - g.y0) > 12) { gliC = null; return; }
+    if (d > -8) return;
+    g.on = true; g.li.classList.add("tire"); try { g.c.setPointerCapture(g.id); } catch (e) { /* déjà relâché */ }
+  }
+  g.d = Math.min(0, d); const cap = -g.d > g.w * .33;
+  if (cap !== !!g.cap) vibrer("seuil"); g.cap = cap;
+  g.li.classList.toggle("cap", cap); g.c.style.transform = `translateX(${g.d}px)`;
+});
+function lacherC(annule) {
+  const g = gliC; gliC = null; if (!g || !g.on) return;
+  gliFin = Date.now();
+  if (g.cap && !annule && g.li.isConnected) return animer(async () => {
+    await joue(g.c, [{ transform: `translateX(${g.d}px)` }, { transform: animOK() ? `translateX(${-g.w}px)` : `translateX(${g.d}px)` }], 140, { fill: "forwards" });
+    await joue(g.li, [{ opacity: 1 }, { opacity: 0 }], 120, { fill: "forwards" });
+    if (!mettreDeCote(g.li.dataset.k)) return;
+    oterLigne(g.li); majTeteC(); bondit(".c-pil.mis", 1.25);
+    const h = $(".c-pil.mis .ic"); if (h && animOK()) h.animate([{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], { duration: 420 });
+  });
+  g.c.style.transform = ""; g.li.classList.remove("cap");
+  if (animOK()) g.c.animate([{ transform: `translateX(${g.d}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,1.4,.4,1)" });
+  setTimeout(() => { g.li.classList.remove("tire"); if (retardC) refaire(); }, 200);
 }
-const fermerSuggArt = () => { const b = $("#sugg-art"); if (b) b.innerHTML = ""; };
+document.addEventListener("pointerup", () => lacherC());
+document.addEventListener("pointercancel", () => lacherC(true));
 
-// Cocher : la case se remplit avec un rebond, le nom se barre, puis l'article part dans « Dans le panier »
-let cocheT;
-function cocher(cle, btn) {
-  const m = menuEnCours(); if (!m) return;
-  m.coches = m.coches || {};
-  // Cocher retient la quantité affichée en ce moment ; décocher une ligne entièrement prise l'efface
-  const e = articles(m).find(x => x.cle === cle);
-  if (!e) delete m.coches[cle];
-  else if (estPris(m, e)) delete m.coches[cle];
-  else m.coches[cle] = marque(e);
-  const fait = !!m.coches[cle];
-  vibrer(fait ? "coche" : "decoche");
-  ecrireMenu(m);
-  const ligne = btn && btn.closest(".it");
-  if (!ligne || !animOK()) return renderCourses();
-  ligne.classList.toggle("fait", fait);
-  btn.innerHTML = fait ? icone("check") : "";
-  btn.classList.remove("pop"); void btn.offsetWidth; btn.classList.add("pop");
-  clearTimeout(cocheT);
-  cocheT = setTimeout(() => flip(zid() + " .it", renderCourses), 480);  // on laisse voir la coche avant de ranger
+// Placard : « J'en ai » (la ligne se remplit) / « Acheter » (elle part en caddie jusqu'à sa place dans la liste)
+function ecrireDispo(cle, v) { const m = menuEnCours(); m.dispo = Object.assign({}, m.dispo, { [cle]: v }); ecrireMenu(m); }
+function repondrePlacard(b, v) {
+  const li = b.closest(".c-lp"), cle = li.dataset.k; if (li.dataset.part) return;
+  li.dataset.part = "1"; b.classList.add("enf"); vibrer(v === "oui" ? "coche" : "ajout");
+  if (!animOK()) return void animer(async () => { ecrireDispo(cle, v); await joue(li, [{ opacity: 1 }, { opacity: 0 }], 150, { fill: "forwards" }); });
+  let depart, puce;
+  animer(async () => {
+    ecrireDispo(cle, v);
+    const l = li.getBoundingClientRect(), r = b.getBoundingClientRect();
+    if (v === "oui") {
+      li.insertAdjacentHTML("beforeend", `<span class="c-rempl">${icone("placard")}J'en ai</span>`);
+      await joue(li.lastChild, [{ clipPath: `inset(0 ${l.right - r.right}px 0 ${r.left - l.left}px round 10px)` }, { clipPath: "inset(0 0 0 0 round 10px)" }], 210, { easing: "cubic-bezier(.2,.8,.3,1)", fill: "both" });
+      await dodo(230);
+      return joue(li, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scaleY(.1)" }], 170, { easing: "ease-in", fill: "forwards" });
+    }
+    depart = l; puce = document.createElement("div"); puce.className = "c-puce"; puce.innerHTML = imgIng(li.querySelector(".c-n").textContent, 18) + icone("cart");
+    puce.style.left = l.left + "px"; puce.style.top = l.top + "px"; document.body.append(puce);
+    li.animate([{ clipPath: "inset(0 0 0 0 round 10px)" }, { clipPath: "inset(0 100% 0 0 round 10px)" }], { duration: 200, easing: "ease-in", fill: "forwards" });
+    await joue(puce, [{ transform: "scale(.3)", opacity: 0 }, { transform: "scale(1.1)", opacity: 1 }, { transform: "none" }], 230);
+  }).then(async () => {
+    if (v === "oui") return bondit(".c-avt > .ic", 1.25);
+    const n = ligneDe(cle); if (!n) return puce.remove();
+    n.getAnimations().forEach(a => a.cancel()); n.style.visibility = "hidden";
+    const f = n.getBoundingClientRect(), pied = $(".c-pied"), y = Math.min(f.top, (pied ? pied.getBoundingClientRect().top : innerHeight) - 20);
+    await joue(puce, [{ transform: "none" }, { transform: `translate(26px,${(y - depart.top) * .5}px) rotate(5deg)` }, { transform: `translate(${f.left - depart.left}px,${y - depart.top}px)` }], 470, { easing: "cubic-bezier(.45,0,.4,1)", fill: "forwards" });
+    n.style.visibility = ""; vibrer("pas");
+    joue(puce, [{ opacity: 1 }, { opacity: 0 }], 160, { fill: "forwards" }).then(() => puce.remove());
+    await joue(n, [{ clipPath: "inset(0 85% 0 0 round 12px)" }, { clipPath: "inset(0 0 -6px 0 round 12px)" }], 240, { easing: "cubic-bezier(.2,.8,.3,1)" });
+    n.animate([{ filter: "brightness(1.6)" }, { filter: "none" }], { duration: 420 });
+  }).catch(() => puce && puce.remove());
 }
+// Tout est répondu : le bloc descend en bas de la liste
+function tomberPlacard(r) {
+  const p = document.createElement("div"), pied = $(".c-pied"), bas = (pied ? pied.getBoundingClientRect().top : innerHeight) - 26, y0 = r.top + r.height / 2 - 20;
+  p.className = "c-puce plac"; p.innerHTML = icone("placard"); p.style.left = r.left + r.width / 2 - 24 + "px"; p.style.top = y0 + "px"; document.body.append(p);
+  joue(p, [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.15)", opacity: 1, offset: .22 }, { transform: "none", offset: .35, easing: "cubic-bezier(.5,0,.9,.6)" }, { transform: `translateY(${bas - y0 - 14}px)`, opacity: 1, offset: .9 }, { transform: `translateY(${bas - y0 + 14}px)`, opacity: 0 }], 820, { fill: "forwards" }).then(() => p.remove());
+}
+
+/* Bulles : s'ouvrent sous leur bouton (ou au-dessus de la case Ajouter). S.bulle = plats, rec, men, panier, cote ou sugg. */
+const BOUTON_B = { plats: ".c-pil.plt", rec: ".c-pil.rec", men: ".c-pil.men", panier: ".c-pil.cad", cote: ".c-pil.mis", sugg: "#ajout-art" };
+const boutonB = () => $(".crs " + BOUTON_B[S.bulle]) || $(".crs .c-pil.rec") || $(".crs .c-tete");
+const couleurB = () => S.bulle === "cote" ? "--ambre" : S.bulle === "men" && optC("duo") === "moit" ? "--prune" : S.bulle === "rec" || S.bulle === "men" ? "--bleu" : "--accent";
+function fermerBulle() {
+  const b = $("#bulle-c"); if (b) b.remove(); S.bulle = null;
+  document.querySelectorAll(".c-pil.ouv").forEach(x => x.classList.remove("ouv"));
+}
+function ouvrirBulle(type) {
+  if (S.bulle === type) return fermerBulle();
+  fermerBulle(); S.bulle = type; vibrer("pas");
+  const v = document.createElement("div"); v.id = "bulle-c";
+  v.className = type === "sugg" ? "haut" : "";
+  v.innerHTML = `<div class="c-bul ${type === "sugg" ? "contour" : optC("bul")}" role="dialog"><div class="c-bh"></div><div class="c-bl"></div><div class="c-bp"></div></div>`;
+  document.body.append(v);
+  majBulle();
+}
+function marquerBulle() {
+  document.querySelectorAll(".c-pil.ouv").forEach(x => x.classList.remove("ouv"));
+  if (S.bulle && S.bulle !== "sugg") boutonB().classList.add("ouv");
+}
+function placerBulle() {
+  const v = $("#bulle-c"), crs = $(".crs[data-mode]"); if (!v || !crs) return;
+  const z = crs.getBoundingClientRect(), b = boutonB().getBoundingClientRect(), haut = S.bulle === "sugg";
+  const y = haut ? (estPC() ? zl().getBoundingClientRect().top : 0) : crs.querySelector(".c-tete").getBoundingClientRect().bottom;
+  Object.assign(v.style, { left: z.left + "px", width: z.width + "px", top: y + "px", bottom: haut ? innerHeight - $(".c-pied").getBoundingClientRect().top + "px" : 0 });
+  v.style.setProperty("--x", Math.min(z.width - 34, Math.max(30, (haut ? 80 : b.left + b.width / 2 - z.left) - 12)) + "px");
+  v.style.setProperty("--co", `var(${couleurB()})`);
+}
+addEventListener("resize", placerBulle);
+const casesB = (l, dans) => `<div class="c-g2">${l.map(e => `<button class="c-ck ${dans.has(e.cle) ? "on" : ""}" data-c="art" data-k="${esc(e.cle)}" aria-pressed="${dans.has(e.cle)}">${ingImg(e.nom, 22, e.icone, e.mc, e.menage)}<span class="c-n">${esc(e.nom)}</span></button>`).join("")}</div>`;
+function majBulle(et) {
+  const v = $("#bulle-c"); if (!v) return;
+  if (!$(".crs[data-mode]")) return fermerBulle();
+  const m = menuEnCours(), l = v.querySelector(".c-bl"), y = l.scrollTop, deplies = new Set([...v.querySelectorAll(".c-pl.o")].map(n => n.dataset.i));
+  et = et || etatsCourses(m);
+  let h = "", c = "", p = "";
+  if (S.bulle === "plats") {
+    h = `<h3>Plats du menu</h3>`;
+    c = platsListe(m).map(({ x, i, r }) => {
+      const ings = articles(Object.assign({}, m, { ajouts: [], repas: [Object.assign({}, x, { hors: false })] }));
+      return `<div class="c-pl ${deplies.has(String(i)) ? "o" : ""}" data-i="${i}"><div class="c-plr"><button class="c-ck ${x.hors ? "" : "on"}" data-c="plat" data-i="${i}" aria-pressed="${!x.hors}">${dishImg(r, 28)}<span class="c-n">${esc(r.nom)}</span></button><button class="c-chev" data-c="deplier" aria-label="Ingrédients">${icone("down")}</button></div>
+        <div class="c-pli">${ings.map(e => `<div>${imgIng(e.nom, 18)}<span class="c-n">${esc(e.nom)}</span><b class="num">${esc(fmtQty(e.qte, e.unite))}</b></div>`).join("")}</div></div>`;
+    }).join("") || `<p>Aucun plat au menu</p>`;
+    p = `<button class="c-me acc" data-c="ajout-plat">${icone("plus")}Ajouter un plat</button>`;
+  } else if (S.bulle === "rec" || S.bulle === "men") {
+    const b = banque(), dans = new Set([...et.liste, ...et.questions].map(cleArt)), men = S.bulle === "men";
+    h = `<div class="c-seg"><button class="${men ? "" : "on"}" data-c="onglet" data-v="rec">Récurrents</button><button class="${men ? "on" : ""}" data-c="onglet" data-v="men">Ménager</button></div>`;
+    const lb = b.filter(e => men ? e.menage : e.rec);
+    c = !lb.length ? `<p>${men ? "Aucun produit" : "Aucun récurrent"}</p>` : men ? RAYONS_MENAGE.map(([id, nom]) => { const s = lb.filter(e => e.rayon === id); return s.length ? `<h4>${esc(nom)}</h4>${casesB(s, dans)}` : ""; }).join("") : casesB(lb, dans);
+    p = men ? `<button class="c-me" data-c="nv-menager">${icone("plus")}Nouveau produit</button>` : lb.length ? "" : `<button class="c-me" data-act="banque">${icone("grid")}Choisir dans la banque</button>`;
+  } else if (S.bulle === "panier" || S.bulle === "cote") {
+    const pan = S.bulle === "panier", lb = pan ? et.panier.slice().sort((a, b) => ordrePanier.indexOf(b.cle) - ordrePanier.indexOf(a.cle)) : et.cote;
+    h = `<h3>${pan ? "Dans le panier" : "De côté"}</h3>`;
+    c = lb.map(e => `<button class="c-l" data-c="${pan ? "remettre-pris" : "remettre-cote"}" data-k="${esc(e.cle)}">${imgIng(e.nom, 22)}<span class="c-n">${esc(e.nom)}</span><span class="c-bq num">${esc(fmtQty(e.qte, e.unite))}</span><b>Remettre</b></button>`).join("") || `<p>Vide</p>`;
+    if (!pan && lb.length) p = `<button class="c-me eff" data-c="vider-cote">${icone("gomme")}Tout effacer</button>`;
+  } else {
+    const t = ($("#ajout-art") || {}).value || "", q = norm(t.trim());
+    if (!q) return fermerBulle();
+    const b = banque(), dans = new Set([...et.liste, ...et.questions].map(cleArt));
+    const lb = b.filter(e => correspond(e, q)).sort((a, z) => (norm(a.court).startsWith(q) ? 0 : 1) - (norm(z.court).startsWith(q) ? 0 : 1) || z.recettes.length - a.recettes.length || parNom(a, z)).slice(0, 8);
+    c = lb.length ? casesB(lb, dans) : "";
+    if (!b.some(e => e.cle === cleBanque(t))) p = `<div class="c-nv"><button class="c-me" data-act="ajouter-art">${icone("plus")}<span>« ${esc(t.trim())} »</span></button><button class="c-me" data-act="art-banque">${icone("carrot")}+ Banque</button></div>`;
+    else if (cleBanque(t) !== norm(t.trim()) && parseItem(t) && parseItem(t).qty != null) p = `<button class="c-me" data-act="ajouter-art">${icone("plus")}<span>« ${esc(t.trim())} »</span></button>`;   // « 2 kg tomates » : avec sa quantité
+  }
+  v.querySelector(".c-bh").innerHTML = h; l.innerHTML = c; v.querySelector(".c-bp").innerHTML = p;
+  l.scrollTop = y; marquerBulle(); placerBulle();
+}
+const majSuggArt = () => {
+  const c = $("#ajout-art"); if (!c) return;
+  if (!c.value.trim()) { if (S.bulle === "sugg") fermerBulle(); } else if (S.bulle === "sugg") majBulle(); else ouvrirBulle("sugg");
+};
+
+// Plat coché / décoché : il reste au Menu, seuls ses ingrédients entrent ou sortent de la liste
+function basculerPlat(i) {
+  const m = menuEnCours(), x = m && m.repas[i]; if (!x) return;
+  if (x.hors) {
+    delete x.hors;
+    // on veut ce plat : ses ingrédients mis de côté ou retirés reviennent
+    const cles = articles(Object.assign({}, m, { ajouts: [], repas: [x] })).map(e => e.cle);
+    ["cote", "masques"].forEach(k => { if (m[k]) { m[k] = Object.assign({}, m[k]); cles.forEach(c => delete m[k][c]); } });
+  } else x.hors = true;
+  vibrer(x.hors ? "decoche" : "coche"); ecrireMenu(m); refaire(); bondit(".c-pil.plt", 1.1);
+}
+// Un article de la banque : dans la liste ou non
+function basculerArt(cle) {
+  const e = banque().find(x => x.cle === cle); if (!e) return;
+  const m = listeEnCours(), et = etatsCourses(m), ici = [...et.liste, ...et.questions].filter(x => cleArt(x) === cle);
+  if (ici.length) {
+    m.ajouts = (m.ajouts || []).filter(a => cleBanque(a) !== cle);
+    ici.filter(x => !x.ajout).forEach(x => { m.masques = Object.assign({}, m.masques, { [x.cle]: marque(x) }); });
+    ecrireMenu(m);
+  } else ajouterALaListe(e.nom, e.menage);
+  vibrer(ici.length ? "decoche" : "ajout");
+  const sugg = S.bulle === "sugg" && !ici.length;
+  refaire(); if (S.bulle !== "sugg") bondit(".c-pil.ouv", 1.1);
+  if (sugg) setTimeout(() => { const c = $("#ajout-art"); if (c && S.bulle === "sugg") { c.value = ""; fermerBulle(); c.focus(); } }, 260);   // on voit la case se remplir, puis article suivant
+}
+
 // Ajoute un article à la liste en cours. Un article connu de la banque garde son nom d'origine.
 // Un article inconnu ne va dans la banque que si on le demande (versBanque).
 function ajouterALaListe(texte, menage = false, versBanque = false) {
@@ -1445,8 +1734,16 @@ function ajouterALaListe(texte, menage = false, versBanque = false) {
   let nom = v;
   if (connu && !avecQte) nom = connu.nom;
   const m = listeEnCours();
+  // on le veut : il n'est plus de côté, retiré, dans le panier ni « au placard »
+  articles(m).filter(e => cleArt(e) === cle).forEach(e => {
+    ["cote", "masques"].forEach(k => { if (m[k]) delete m[k][e.cle]; });
+    if (m.coches && estPris(m, e)) delete m.coches[e.cle];
+    if (e.placard && !e.ajout) (m.dispo = m.dispo || {})[e.cle] = "non";
+  });
+  Object.keys(m.cote || {}).forEach(k => { if (cleBanque(m.cote[k].n) === cle) delete m.cote[k]; });
   m.ajouts = m.ajouts || [];
   if (!m.ajouts.some(a => cleBanque(a) === cleBanque(nom))) m.ajouts.push(nom);
+  else if (avecQte) m.ajouts = m.ajouts.map(a => cleBanque(a) === cle ? nom : a);   // déjà là : on prend la nouvelle quantité
   ecrireMenu(m);
   return !connu && versBanque ? versLaBanque(nom, menage) : null;
 }
@@ -1463,11 +1760,25 @@ function ajouterArticle(versBanque = false) {
   const champ = $("#ajout-art"), v = champ.value.trim();
   if (!v) return champ.focus();
   const nouveau = ajouterALaListe(v, false, versBanque); vibrer("ajout");
-  champ.value = ""; flip(zid() + " .it", renderCourses);
+  champ.value = ""; fermerBulle(); refaire();
   if (nouveau) return ouvrirFicheBanque(nouveau);  // on règle tout de suite rayon, icône, ménager…
   $("#ajout-art").focus(); // on peut enchaîner les ajouts au clavier
 }
-// Toucher un article ajouté à la main : petite fiche pour le ranger dans un rayon (cette liste seulement)
+
+// Fiche d'un article de la liste
+function ouvrirArticle(cle) {
+  const m = menuEnCours(), e = m && articles(m).find(x => x.cle === cle); if (!e) return;
+  e.pris = dejaPris(m, e);
+  const b = banque().find(x => x.cle === cleArt(e)), ligne = (attr, t, v = "") => `<button class="c-fl" ${attr}><span>${t}</span>${v ? `<em>${esc(v)}</em>` : ""}${icone("right")}</button>`;
+  fermer(); vibrer("pas");
+  $("#modal").innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche petite c-fa" role="dialog" aria-label="${esc(e.nom)}">
+    <div class="c-ft">${imgIng(e.nom, 28)}<h2 class="c-n">${esc(e.nom)}</h2><b class="num">${esc(fmtQty(resteA(e), e.unite))}</b><button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
+    <p>${e.recettes.length ? "Pour : " + esc(e.recettes.join(", ")) : "Ajouté à la main"}${partiel(e) ? `<br>${esc(fmtQty(e.pris, e.unite))} déjà pris` : ""}</p>
+    ${b ? ligne(`data-c="notes" data-k="${esc(b.cle)}"`, "Prix, marques, notes", b.prix ? prixTexte(b.prix) : "")
+      : ligne(`data-c="rayon" data-n="${esc(e.nom)}"`, "Rayon", aisleLabel(e.rayon)) + ligne(`data-art-banque="${esc(e.nom)}"`, "Ajouter à la banque")}
+    <div class="c-2"><button class="c-tch s" data-c="fiche-cote" data-k="${esc(cle)}">${icone("clock")}De côté</button><button class="c-tch s r" data-c="fiche-retirer" data-k="${esc(cle)}">Retirer</button></div></div></div>`;
+}
+// Article hors banque : le ranger dans un rayon (cette liste seulement)
 function ouvrirArtFiche(nom) {
   const m = menuEnCours(); if (!m) return;
   const e = articles(m).find(x => x.ajout && x.nom === nom); if (!e) return;
@@ -1477,95 +1788,98 @@ function ouvrirArtFiche(nom) {
   md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="${esc(nom)}">
     <div class="fi-hd">${imgIng(nom, 28)}<div class="txt"><h2>${esc(nom)}</h2><div class="sub">Rayon pour cette liste</div></div>
       <button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <div class="pastilles">${rayons.map(r => `<button class="chip ${r === e.rayon ? "on" : ""}" data-art-rayon="${r}">${esc(libelleRayon(r))}</button>`).join("")}</div>
-    ${e.enBanque ? "" : `<div class="pied2"><button class="btn pri" data-art-banque="${esc(nom)}">${icone("carrot")}Ajouter à la banque</button></div>`}</div></div>`;
+    <div class="pastilles">${rayons.map(r => `<button class="chip ${r === e.rayon ? "on" : ""}" data-art-rayon="${r}">${esc(libelleRayon(r))}</button>`).join("")}</div></div></div>`;
 }
 function rangerArt(rayon) {
   const m = menuEnCours(), nom = $("#modal").dataset.art; if (!m || !nom) return;
   m.rayonsAjouts = Object.assign({}, m.rayonsAjouts);
   m.rayonsAjouts[cleAjout(nom)] = rayon;
-  ecrireMenu(m); fermer(); vibrer("ajout"); flip(zid() + " .it", renderCourses);
+  ecrireMenu(m); fermer(); vibrer("ajout"); refaire();
 }
-// Retirer un ingrédient venu d'une recette (glissement) : il est caché de cette liste, « remettre » le fait revenir
-function masquer(cle) {
-  const m = menuEnCours(); if (!m) return;
-  // On retient la quantité : si un plat ajouté plus tard en redemande, l'ingrédient revient
-  const e = articles(m).find(x => x.cle === cle);
-  m.masques = Object.assign({}, m.masques, { [cle]: e ? marque(e) : true });
-  vibrer("retire"); ecrireMenu(m); renderCourses();
-  toast("Ingrédient retiré", () => { const mm = actuel(m); mm.masques = Object.assign({}, mm.masques); delete mm.masques[cle]; ecrireMenu(mm); flip(zid() + " .it", renderCourses); });
-}
-function remettreMasques() {
-  const m = menuEnCours(); if (!m) return;
-  m.masques = {}; vibrer("ajout"); ecrireMenu(m); flip(zid() + " .it", renderCourses);
-}
-function retirerArticle(nom) {
-  const m = menuEnCours(); if (!m) return;
-  const i = (m.ajouts || []).indexOf(nom); if (i < 0) return;
-  m.ajouts.splice(i, 1); vibrer("retire");
-  ecrireMenu(m); renderCourses();
-  toast("Article retiré", () => { const mm = actuel(m); mm.ajouts = mm.ajouts || []; if (!mm.ajouts.includes(nom)) mm.ajouts.splice(Math.min(i, mm.ajouts.length), 0, nom); ecrireMenu(mm); renderCourses(); });
+// Retirer : un article à la main est effacé ; un ingrédient de plat est caché (avec sa quantité : un plat de plus le fait revenir)
+function retirerArt(cle) {
+  const m = menuEnCours(), e = m && articles(m).find(x => x.cle === cle); if (!e) return;
+  const an = annulable(m, ["ajouts", "masques"]);
+  if (e.ajout) m.ajouts = m.ajouts.filter(a => cleAjout(a) !== cle);
+  else m.masques = Object.assign({}, m.masques, { [cle]: marque(e) });
+  vibrer("retire"); ecrireMenu(m); refaire(); toast(majuscule(e.nom) + " : retiré", an);
 }
 
-/* ---------- 4 ter bis. Nouvelle liste et liste précédente ---------- */
-// « Nouvelle liste » : la liste en cours devient la « Liste précédente » (l'ancienne archive est effacée),
-// et une liste vide commence. Avant, on demande ce qu'on garde : les plats pas encore cuisinés,
-// les articles ajoutés pas encore cochés, et les articles récurrents de la banque (tout est coché au départ).
-function nouvelleListe() {
-  const m = menuEnCours(), coches = (m && m.coches) || {};
-  const plats = m ? m.repas.map((x, i) => ({ x, i, r: recette(x.id) })).filter(o => !o.x.fait && o.r) : [];
-  const restants = m ? (m.ajouts || []).filter(a => !coches[cleAjout(a)]) : [];
-  const rec = banque().filter(e => e.rec && !restants.some(a => cleBanque(a) === e.cle));
-  if (!plats.length && !restants.length && !rec.length) return creerNouvelleListe([], [], []);
-  const md = $("#modal");
-  ["recette", "form", "rep", "choix"].forEach(k => delete md.dataset[k]);
-  const ligne = (type, v, img, nom, extra = "") => `<button class="rc on" data-rc data-type="${type}" data-v="${esc(v)}"><span class="cb">${icone("check")}</span>${img}<span class="nm">${esc(nom)}</span>${extra}</button>`;
-  const bloc = (titre, l) => l.length ? `<div class="sect">${titre}</div><div>${l.join("")}</div>` : "";
-  md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Nouvelle liste">
-    <div class="fi-hd"><div class="txt"><h2>Nouvelle liste</h2><div class="sub">Je garde ce qui n'était pas coché ?</div></div>
-      <button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <div class="rc-l">
-      ${bloc("Plats pas encore cuisinés", plats.map(o => ligne("plat", o.i, dishImg(o.r, 22), o.r.nom)))}
-      ${bloc("Articles pas encore pris", restants.map(a => ligne("art", a, imgIng(a, 18), a)))}
-      ${bloc("Articles récurrents", rec.map(e => ligne("art", e.nom, ingImg(e.nom, 18, e.icone, e.mc, e.menage), e.nom, e.menage ? `<span class="t">Ménager</span>` : "")))}
-    </div>
-    <div class="infos">L'ancienne liste reste dans « Précédente ».</div>
-    <div class="pied2"><button class="btn" data-act="liste-zero">Partir de zéro</button><button class="btn pri" data-act="liste-garder">${icone("check")}Nouvelle liste</button></div>
-  </div></div>`;
+// Menu « ⋯ »
+function menuCourses(btn) {
+  if ($("#menu-long")) return;   // déjà ouvert : ce clic le referme
+  fermerBulle();
+  const b = btn.getBoundingClientRect(), m = document.createElement("div"), et = etatsCourses(menuEnCours());
+  const plein = et.liste.length + et.questions.length + et.jai.length + et.panier.length;
+  m.id = "menu-long"; m.className = "menu-tri menu-long";
+  m.innerHTML = `<button data-act="parcourir">${icone("grid")}<span>Toute la banque</span></button>`
+    + (listeArchive() ? `<button data-act="archive">${icone("history")}<span>Liste précédente</span></button>` : "")
+    + (et.retires ? `<button data-c="retires">${icone("refresh")}<span>Remettre les retirés (${et.retires})</span></button>` : "")
+    + (plein ? `<button class="c-eff" data-c="effacer">${icone("gomme")}<span>Tout effacer</span></button>` : "");
+  document.body.appendChild(m);
+  m.style.left = Math.max(8, b.right - m.offsetWidth) + "px"; m.style.top = (b.bottom + 6) + "px";
+  vibrer("pas");
 }
-// Après la question : ce qui est encore coché passe dans la nouvelle liste
-function nouvelleListeChoix(garder) {
-  const pris = garder ? [...document.querySelectorAll(".rc.on")] : [];
-  const m = menuEnCours();
-  const plats = pris.filter(b => b.dataset.type === "plat").map(b => m.repas[+b.dataset.v]).filter(Boolean);
-  const arts = pris.filter(b => b.dataset.type === "art").map(b => b.dataset.v);
-  fermer();
-  creerNouvelleListe(plats, arts);
+
+/* ---------- 4 ter bis. Tout effacer et liste précédente ---------- */
+// La liste effacée devient la « Liste précédente ». Les plats restent au Menu, décochés ; ce qui est de côté le reste.
+const popEffacer = (titre, corps, act) => { fermer(); $("#modal").innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche petite c-ef" role="alertdialog" aria-label="${titre}"><h2>${titre}</h2>${corps}<div class="c-2"><button class="c-tch s" data-act="fermer">Annuler</button><button class="c-tch dan" data-c="${act}">Tout effacer</button></div></div></div>`; };
+const ligneE = (ic, t, d, c = "") => `<div class="c-lb ${c}">${icone(ic)}<span>${t}</span><em>${d}</em></div>`;
+const dessinsC = l => l.slice(0, 5).map(e => imgIng(e.nom, 20)).join("");
+function demanderEffacer() {
+  fermerBulle();
+  const m = menuEnCours(), et = etatsCourses(m), b = new Map(banque().map(e => [e.cle, e])), mag = enMagasin(), n = mag ? et.liste.length : 0;
+  const main = ((m && m.ajouts) || []).filter(a => { const e = b.get(cleBanque(a)); return !(e && (e.rec || e.menage)); }).length;
+  popEffacer("Recommencer une liste de 0&nbsp;?", `<div class="c-blc">${ligneE("casserole", "Plats", "décochés")}${ligneE("boucle", "Récurrents, ménager", "décochés")}${main ? ligneE("plus", "Ajoutés à la main", "effacés") : ""}${et.cote.length ? ligneE("clock", dessinsC(et.cote), "restent de côté", "r") : ""}</div>`
+    + (n ? `<div class="c-pp">Pas pris : ${n}</div><div class="c-seg" style="--co:var(--accent)"><button class="on" data-c="reste" data-v="tard">Mettre de côté</button><button data-c="reste" data-v="non">Effacer</button></div>` : ""), "effacer-ok");
 }
-function creerNouvelleListe(plats, arts) {
-  const avant = menuEnCours(), nv = creerListe();
-  nv.repas = plats.map(repasListe);
-  arts.forEach(a => { if (!nv.ajouts.some(x => cleBanque(x) === cleBanque(a))) nv.ajouts.push(a); });
-  // Un ingrédient d'un plat gardé, déjà pris dans l'ancienne liste, reste coché
-  // (avec sa quantité déjà prise)
-  if (avant) articles(nv).forEach(e => { const v = (avant.coches || {})[e.cle]; if (v) nv.coches[e.cle] = v; });
+async function toutEffacer() {
+  const garder = !!$('#modal [data-c="reste"][data-v="tard"].on');
+  fermer(); vibrer("gros");
+  const ls = [...document.querySelectorAll(".c-def .c-li, .c-def h3, .c-av, .c-fin")].filter(n => { const r = n.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; });
+  animsC++;
+  try { await Promise.all(ls.map((n, i) => joue(n, animOK() ? [{ transform: "none", opacity: 1 }, { transform: "translateX(-105%)", opacity: .2 }] : [{ opacity: 1 }, { opacity: 0 }], animOK() ? 210 : 140, { delay: animOK() ? i * 22 : 0, easing: "ease-in", fill: "forwards" }))); }
+  finally { animsC--; }
+  effacerListe(garder);
+}
+function effacerListe(garder) {
+  const av = menuEnCours(), magAv = lireLocal("fx-mag", ""); if (!av) return;
+  const et = etatsCourses(av);
+  ecrireLocal("fx-mag", ""); placardOuvert = false;
+  if (!et.liste.length && !et.questions.length && !et.jai.length && !et.panier.length) return render();   // rien à effacer : on garde la vraie liste précédente
+  const nv = creerListe(), suite = { cote: {}, ajouts: [], rayonsAjouts: av.rayonsAjouts };
+  et.cote.forEach(e => { suite.cote[e.cle] = Object.assign({}, av.cote[e.cle], { s: 0 }); });
+  if (garder) et.liste.forEach(e => poserCote(suite, e, true));
+  nv.cote = suite.cote;
+  nv.repas = av.repas.map(x => Object.assign(copie(x), { hors: true }));
   // On ne garde que la liste précédente : les plus anciennes sont effacées (leurs plats restent dans l'historique du tirage)
-  const aEffacer = avant ? S.menus.filter(x => x !== avant) : [], histoAvant = S.histo;
+  const aEffacer = S.menus.filter(x => x !== av), histoAvant = S.histo;
   if (aEffacer.length) S.histo = [...S.histo, ...aEffacer.map(x => x.repas.map(y => y.id))].slice(-2);
-  S.menus = [...(avant ? [avant] : []), nv];
+  S.menus = [av, nv];
   aEffacer.forEach(x => effacerMenu(x.id));
   if (aEffacer.length) sauverHisto();
-  ecrireMenu(nv); vibrer("gros");
-  render(); window.scrollTo(0, 0);
-  if (animOK()) document.querySelectorAll(zid() + " .it").forEach((el, k) => el.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: k * 25, easing: DOUX, fill: "backwards" }));
-  toast("Nouvelle liste", () => {
-    S.menus = [...aEffacer, ...S.menus.filter(x => x !== nv)].sort((a, b) => a.cree - b.cree);
+  ecrireMenu(nv); render(); if (!estPC()) window.scrollTo(0, 0);
+  if (nv.cote && Object.keys(nv.cote).length) bondit(".c-pil.mis", 1.2);
+  toast("Liste effacée", () => {
+    S.menus = [...aEffacer, ...S.menus.filter(x => x.id !== nv.id)].sort((a, b) => a.cree - b.cree);
     effacerMenu(nv.id); aEffacer.forEach(ecrireMenu);
-    S.histo = histoAvant; sauverHisto(); render();
+    S.histo = histoAvant; sauverHisto(); ecrireLocal("fx-mag", magAv); render();
   });
 }
+function demanderViderCote() {
+  const l = etatsCourses(menuEnCours()).cote; fermerBulle();
+  popEffacer("Effacer ce qui est de côté&nbsp;?", `<div class="c-blc">${ligneE("clock", dessinsC(l), l.length, "r")}</div>`, "vider-cote-ok");
+}
+function viderCote() {
+  const m = menuEnCours(); fermer(); if (!m) return;
+  const an = annulable(m, ["cote", "masques"]);
+  // un ingrédient d'un plat encore coché ne doit pas revenir dans la liste
+  const arts = new Map(articles(m).map(e => [e.cle, e]));
+  Object.keys(m.cote || {}).forEach(k => { const e = arts.get(k); if (e && couvre(m.cote[k].s, e)) m.masques = Object.assign({}, m.masques, { [k]: marque(e) }); });
+  m.cote = {}; vibrer("retire"); ecrireMenu(m); refaire(); toast("De côté : effacé", an);
+}
 
-// « Précédente » : l'ancienne liste, pour la consulter, y reprendre un article (toucher) ou la remettre en cours
+// « Liste précédente » : pour la consulter, y reprendre un article (toucher) ou la remettre en cours
 function ouvrirArchive() {
   const a = listeArchive();
   if (!a) return toast("Pas encore de liste précédente");
@@ -1598,12 +1912,79 @@ function reprendre(btn) {
   else return toast("Déjà dans la liste en cours (vient d'un plat)");
   render();
 }
-// La liste précédente redevient celle en cours, et inversement
+// La liste précédente redevient celle en cours, et inversement. Les plats ajoutés depuis au Menu et ce qui est de côté suivent.
 function restaurerArchive() {
   const a = listeArchive(), m = menuEnCours(); if (!a || !m) return;
-  const echange = () => { [a.cree, m.cree] = [m.cree, a.cree]; S.menus.sort((x, y) => x.cree - y.cree); ecrireMenu(a); ecrireMenu(m); render(); };
-  echange(); fermer(); vibrer("gros");
-  toast("Liste précédente remise en cours", echange);
+  const av = [copie(a), copie(m)];
+  [a.cree, m.cree] = [m.cree, a.cree];
+  const ids = new Set(a.repas.map(x => x.id));
+  a.repas = [...a.repas, ...m.repas.filter(x => !ids.has(x.id)).map(x => Object.assign(copie(x), { hors: true }))];
+  a.cote = Object.assign({}, a.cote, copie(m.cote || {}));
+  S.menus.sort((x, y) => x.cree - y.cree); ecrireMenu(a); ecrireMenu(m);
+  fermer(); render(); vibrer("gros");
+  toast("Liste précédente remise en cours", () => {
+    S.menus = S.menus.map(x => av.find(y => y.id === x.id) || x).sort((x, y) => x.cree - y.cree);
+    av.forEach(ecrireMenu); render();
+  });
+}
+
+// Clics de la liste de courses et de ses bulles
+function clicCourses(t) {
+  if (t.id === "bulle-c") { fermerBulle(); return true; }
+  const b = t.closest("[data-c]"), lg = t.closest(".c-def .c-c");
+  if (!b) {
+    if (!lg) return false;
+    if (Date.now() - gliFin < 350 || lg.parentNode.dataset.part) return true;   // fin d'un glissement : pas un toucher
+    if (enMagasin() && t.closest(optC("art") === "casier" ? ".c-ico" : ".c-cb")) prendre(lg.parentNode); else ouvrirArticle(lg.parentNode.dataset.k);
+    return true;
+  }
+  const { c, k, v, i } = b.dataset;
+  switch (c) {
+    case "mag": allerMagasin(true); break;
+    case "prep": allerMagasin(false); break;
+    case "plats": case "rec": case "men": case "panier": case "cote":
+      if (c === "rec" && S.bulle === "men" && optC("duo") === "ens") fermerBulle(); else ouvrirBulle(c); break;
+    case "onglet": S.bulle = v; vibrer("pas"); $("#bulle-c .c-bl").scrollTop = 0; majBulle(); break;
+    case "plat": basculerPlat(+i); break;
+    case "deplier": { const p = b.closest(".c-pl"), o = p.classList.contains("o"); document.querySelectorAll(".c-pl.o").forEach(n => n.classList.remove("o")); p.classList.toggle("o", !o); vibrer("pas"); break; }
+    case "ajout-plat": fermerBulle(); ouvrirAjout(); break;
+    case "nv-menager": fermerBulle(); S.bq.onglet = "menage"; ouvrirAjoutBanque(); break;
+    case "art": basculerArt(k); break;
+    case "remettre-pris": remettrePris(k); break;
+    case "remettre-cote": remettreCote(k); break;
+    case "vider-cote": demanderViderCote(); break;
+    case "vider-cote-ok": viderCote(); break;
+    case "placard": placardOuvert = !placardOuvert; vibrer("pas"); refaire(); break;
+    case "jai": repondrePlacard(b, "oui"); break;
+    case "acheter": repondrePlacard(b, "non"); break;
+    case "fiche": ouvrirArticle(k); break;
+    case "notes": ouvrirFicheBanque(k); break;
+    case "rayon": ouvrirArtFiche(b.dataset.n); break;
+    case "fiche-cote": fermer(); if (mettreDeCote(k)) { refaire(); bondit(".c-pil.mis", 1.25); } break;
+    case "fiche-retirer": fermer(); retirerArt(k); break;
+    case "retires": { const m = menuEnCours(); m.masques = {}; vibrer("ajout"); ecrireMenu(m); refaire(); break; }
+    case "effacer": demanderEffacer(); break;
+    case "effacer-ok": toutEffacer(); break;
+    case "reste": document.querySelectorAll('[data-c="reste"]').forEach(n => n.classList.toggle("on", n === b)); vibrer("pas"); break;
+    case "opt": ecrireLocal("fx-c-" + k, v); vibrer("pas"); document.querySelectorAll(`.c-chx [data-k="${k}"]`).forEach(n => n.classList.toggle("on", n === b)); render(); break;
+  }
+  return true;
+}
+
+// Réglages › Liste de courses : un petit dessin par choix (cet appareil)
+function ouvrirReglCourses() {
+  const pil = (c, ics, n) => `<span class="c-pil ${c}">${ics}<span class="c-ct">${n}</span></span>`, lt = c => `<span class="c-dl ${c}"><u></u><s></s></span>`;
+  const anim = v => `<span class="c-dv c-da ${v}">${imgIng("avocat", 20)}${icone("cart")}</span>`;
+  const choix = [
+    ["col", "Colonnes", [["1", "1", `<span class="c-dv">${"<i></i>".repeat(3)}</span>`], ["2", "2", `<span class="c-dv d2">${"<i></i>".repeat(6)}</span>`]]],
+    ["art", "Articles", [["touche", "Touches", `<span class="c-dv">${lt("") + lt("")}</span>`], ["casier", "Casiers", `<span class="c-dv">${lt("cs") + lt("cs")}</span>`]]],
+    ["anim", "Article pris", [["simple", "Aspiré", anim("simple")], ["train", "Traînée", anim("train")], ["ruban", "Ruban", anim("ruban")]]],
+    ["bul", "Bulles", [["contour", "Contour", `<span class="c-dv c-db"><b></b></span>`], ["ticket", "Ticket", `<span class="c-dv c-db tik"><b></b></span>`]]],
+    ["duo", "Récurrents et ménager", [["ens", "Ensemble", `<span class="c-dp">${pil("rec", icone("boucle") + icone("spray"), 5)}</span>`], ["moit", "Moitié", `<span class="c-dp"><span class="c-duo">${pil("rec", icone("boucle"), 2)}${pil("men", icone("spray"), 3)}</span></span>`]]]
+  ];
+  $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Liste de courses">
+    <button class="retour" data-act="reglages">‹ Réglages</button><h2 class="titre-r">Liste de courses</h2>
+    ${choix.map(([k, nom, l]) => `<div class="c-ro"><b>${nom}</b><div class="c-chx">${l.map(([v, n, d]) => `<button class="${optC(k) === v ? "on" : ""}" data-c="opt" data-k="${k}" data-v="${v}" aria-label="${n}">${d}${n}</button>`).join("")}</div></div>`).join("")}</div></div>`;
 }
 
 /* ---------- 4 quater. Banque d'ingrédients ---------- */
@@ -3793,7 +4174,7 @@ ReglagesCommuns.init({
   notes: siConnecte(() => NotesIdees.ouvrir(S.idees, sauverIdees)),
   excel: { exporter: siConnecte(exporter), importer: siConnecte(() => $("#fichier").click()) },
   compte: { info: () => uid ? S.compte : "Pas connecté", synchro: blocSync, deconnecter: MODE_DEMO ? null : siConnecte(deconnecter) },
-  reinit: { cles: ["fx-theme", "fx-anim", "fx-vibr", "fx-icones", "fx-veille", "fx-son", "fx-compact", "fx-astuces", "fx-regroupe", "fx-tri", "fx-replies", "fx-panneau", "fx-lc", "fx-lp"] },
+  reinit: { cles: ["fx-theme", "fx-anim", "fx-vibr", "fx-icones", "fx-veille", "fx-son", "fx-mag", "fx-c-col", "fx-c-art", "fx-c-anim", "fx-c-bul", "fx-c-duo", "fx-astuces", "fx-regroupe", "fx-tri", "fx-replies", "fx-panneau", "fx-lc", "fx-lp"] },
   pret: () => S.pret && !MODE_DEMO && S.recettes.length > 0,
   // La touche retour est gérée par fermerDessus()
   garde: { ouvrir: () => null, fermer: () => {} },
@@ -3826,6 +4207,7 @@ function ouvrirReglages() {
         { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: ouvrirLivres },
         { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter }
       ] },
+      { titre: "Courses", lignes: [{ nom: "Liste de courses", ouvrir: ouvrirReglCourses }] },
       { titre: "Astuces", lignes: [
         { nom: "Liste", choix: [["detail", "Détaillée"], ["titres", "Titres"]], lire: () => lireLocal("fx-astuces", "detail"), changer: v => { ecrireLocal("fx-astuces", v); majEcranAst(); } },
         { nom: "Catégories", valeur: () => catsAst().length || "", ouvrir: ouvrirCatsAst }
@@ -4400,7 +4782,6 @@ function changerOnglet(tab, depuisX = 0) {
   };
 }
 
-// 1.2.0 : plus de glisser pour retirer un article (partait trop facilement en magasin) : croix sur chaque ligne.
 
 // Fermer une fenêtre en douceur : elle redescend, le fond s'éclaircit (si rien d'autre ne s'est ouvert entre-temps)
 function fermerDoux() {
@@ -4642,7 +5023,7 @@ document.addEventListener("click", e => {
     && t.closest("[data-fiche], [data-act='pc-menu'], [data-act='pc-courses'], [data-act='pc-luxe'], [data-act='pc-tester'], [data-act='nouvelle-luxe'], [data-act='test-nouveau'], [data-act='pc-astuces'], [data-act='ast-nouveau'], [data-ast], [data-test], [data-act='panneau'], [data-act='banque'], [data-act='reglages'], [data-act='nouvelle'], [data-ponglet]")) {
     return toast("Enregistre ou annule d’abord la recette");
   }
-  if (clicTests(t) || clicAstuces(t)) return;
+  if (clicTests(t) || clicAstuces(t) || clicCourses(t)) return;
   const cat = t.closest("[data-cat]");
   if (cat) {
     if (S.bq.ouvert) fermerBanque();
@@ -4710,15 +5091,10 @@ document.addEventListener("click", e => {
   }
   const bq = t.closest("[data-base-q] button, [data-alt-q] button, [data-opt-q] button");
   if (bq) { bq.parentElement.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === bq)); vibrer("pas"); return; }
-  const coche = t.closest("[data-coche]");
-  if (coche) return cocher(coche.dataset.coche, coche);
-  const sugg = t.closest("[data-sugg]");
-  if (!t.closest(".ajout-art")) fermerSuggArt();
   const artR = t.closest("[data-art-rayon]");
   if (artR) return rangerArt(artR.dataset.artRayon);
   const artB = t.closest("[data-art-banque]");
   if (artB) { const cle = versLaBanque(artB.dataset.artBanque); fermer(); renderCourses(); return ouvrirFicheBanque(cle); }
-  if (sugg) { const e = banque().find(x => x.cle === sugg.dataset.sugg); if (e) { ajouterALaListe(e.nom, e.menage); vibrer("ajout"); flip(zid() + " .it", renderCourses); $("#ajout-art").focus(); } return; }
   const sb = t.closest("[data-sugg-base]");
   if (sb) {
     const li = sb.closest(".li"); majSuggIng(null);
@@ -4750,10 +5126,6 @@ document.addEventListener("click", e => {
   if (bqIcone) { majEntree(S.bq.detail, { icone: bqIcone.dataset.bqIcone }); fermerIconesIng(); return majBanque(); }
   const bqMc = t.closest("[data-bq-mc]");
   if (bqMc) { majEntree(S.bq.detail, { mc: bqMc.dataset.bqMc }); fermerIconesIng(); return majBanque(); }
-  const retArt = t.closest("[data-retirer-art]");
-  if (retArt) return retirerArticle(retArt.dataset.retirerArt);
-  const msq = t.closest("[data-masquer]");  // croix au survol de la souris (PC) : comme glisser au doigt
-  if (msq) return masquer(msq.dataset.masquer);
   const repas = t.closest("[data-repas]");
   if (repas) return ouvrirRepas(+repas.dataset.repas, repas.dataset.src);
   const pick = t.closest("[data-bq-pick]");
@@ -4789,9 +5161,6 @@ document.addEventListener("click", e => {
     case "accepter": accepter(+el.dataset.i); break;
     case "accepter-tout": accepterTout(); break;
     case "choisir-plat": ouvrirChoix(); break;
-    case "nouvelle-liste": nouvelleListe(); break;
-    case "liste-garder": nouvelleListeChoix(true); break;
-    case "liste-zero": nouvelleListeChoix(false); break;
     case "archive": ouvrirArchive(); break;
     case "restaurer": restaurerArchive(); break;
     case "parcourir": ouvrirBanque(true); break;
@@ -4813,11 +5182,7 @@ document.addEventListener("click", e => {
     case "bq-rec": S.bq.rec = !S.bq.rec; majBanque(); break;
     case "bq-placard": S.bq.placard = !S.bq.placard; majBanque(); break;
     case "bq-placard-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { placard: !e.placard }); majBanque(); } break; }
-    case "dispo": vibrer(el.dataset.v === "oui" ? "coche" : "pas"); definirDispo(el.dataset.cle, el.dataset.v); break;
-    case "remettre-masques": remettreMasques(); break;
     case "courses-plus": menuCourses(el); break;
-    case "placard-remettre": { const m = menuEnCours(); if (m && m.dispo) { for (const k in m.dispo) if (m.dispo[k] === "oui") delete m.dispo[k]; ecrireMenu(m); renderCourses(); } break; }
-    case "compact": S.compact = !S.compact; ecrireLocal("fx-compact", S.compact ? "1" : ""); vibrer("pas"); renderCourses(); break;
     case "bq-retour": retourBanque(); break;
     case "bq-rec-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { rec: !e.rec }); majBanque(); } break; }
     case "bq-icones": ouvrirIconesIng(); break;
@@ -4987,12 +5352,6 @@ appuiLong(".barre-r [data-bascule]", el => {
 });
 appuiLong(".bq-t[data-bq-ouvrir]", commanderBanque);
 appuiLong(".et[data-etape]", cocherEtape);
-// Courses : toucher le nom d'un article ne fait rien (seule la case coche, choix du propriétaire) ; l'appui long ouvre sa fiche
-// (celle de la banque s'il y est, avec ses notes ; sinon le choix du rayon pour cette liste)
-appuiLong(".it [data-art-fiche], .pl [data-art-fiche]", el => {
-  const nom = el.dataset.artFiche, cle = cleBanque(nom);
-  if (banque().some(e => e.cle === cle)) ouvrirFicheBanque(cle); else ouvrirArtFiche(nom);
-});
 // Appui long sur l'onglet Recettes : Luxe, À tester et Astuces (+ ajout rapide), Ingrédients (la banque), Nouvelle recette
 appuiLong('#tabs button[data-tab="recettes"]', el => {
   const b = el.getBoundingClientRect(), m = document.createElement("div");
@@ -5022,7 +5381,7 @@ addEventListener("resize", () => {
   if (champFo(document.activeElement)) document.activeElement.blur();
 });
 // Toucher une suggestion ne doit pas faire perdre le champ en cours (le clavier reste ouvert)
-document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".sugg-ing, #sugg-art")) e.preventDefault(); });
+document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".sugg-ing, #bulle-c.haut .c-bul")) e.preventDefault(); });
 document.addEventListener("keydown", e => {
   // Listes de l'appli : Entrée valide la nouvelle valeur, Échap referme
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-ld-txt]")) { e.preventDefault(); ldValider(); return; }
@@ -5059,7 +5418,8 @@ document.addEventListener("keydown", e => {
 const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
+const magOuvert = () => !estPC() && S.onglet === "courses" && enMagasin();   // Retour ramène de En magasin à Préparer
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -5072,6 +5432,7 @@ function fermerDessus() {
   if ($("#vue-photo")) return fermerVue();
   if ($("#ic-pop")) return fermerIconesIng();
   if ($("#menu-tri")) return fermerTri();
+  if (S.bulle) return fermerBulle();
   if ($("#menu-long")) return $("#menu-long").remove();
   const petit = ["#menu3", "#var-menu"].map(s => $(s)).find(m => m && !m.hidden);
   if (petit) { petit.hidden = true; return; }
@@ -5091,7 +5452,8 @@ function fermerDessus() {
   }
   if ($("#cp-ecran")) return fermerCompleter();
   if (S.bq.ouvert) return retourBanque();
-  if (S.sect) return fermerSect();
+  if (S.sect && (estPC() || S.onglet === "recettes")) return fermerSect();
+  if (magOuvert()) return allerMagasin(false);
 }
 window.addEventListener("popstate", () => {
   const n = (history.state && history.state.fx) || 0;
@@ -5137,14 +5499,8 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
 }
 
 // Mode démo uniquement : accès pour les tests automatiques (préparer et vérifier un fichier Excel)
-if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lireAstuces, fusionAstuces, lireClasseur, lirePartage, editerTest, recette, tirerPlat, fusionRecettes: fusion, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, cocher, masquer, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
+if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lireAstuces, fusionAstuces, lireClasseur, lirePartage, editerTest, recette, tirerPlat, fusionRecettes: fusion, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, etatsCourses, effacerListe, restaurerArchive, ajouterALaListe, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
 
 appliquerIcones();
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();
 
-// Le placard replié/ouvert reste comme on l'a laissé quand la liste se redessine
-document.addEventListener("toggle", e => {
-  const c = e.target.classList; if (!c) return;
-  if (c.contains("panier")) S.panierOuvert = e.target.open;   // le panier porte aussi la classe placard (même style)
-  else if (c.contains("placard")) S.placardOuvert = e.target.open;
-}, true);

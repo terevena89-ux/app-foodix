@@ -1,5 +1,17 @@
 # Foodix — journal des nouveautés
 
+## 1.8.0 — 2026-12-20
+- Liste de courses refaite en deux temps : Préparer une liste, puis « Je pars » pour En magasin. L'appli rouvre en magasin si on la ferme en route.
+- En magasin : le caddie avance vers le drapeau à mesure qu'on coche. Toucher le caddie montre ce qu'il y a dedans.
+- Glisser un article vers la gauche le met de côté (horloge) : il attend la prochaine liste.
+- Toucher un article ouvre sa fiche : pour quels plats, prix et notes, De côté, Retirer.
+- Bouton Plats : cocher les plats du menu à mettre dans la liste (décoché, un plat reste au Menu).
+- Bouton Récurrents et Ménager : cocher ce qu'il faut racheter.
+- « Déjà au placard ? » en haut de la liste : J'en ai ou Acheter. Une fois tout répondu, le bloc descend en bas, où l'on peut changer d'avis.
+- « Tout effacer » remplace « Nouvelle liste » : ce qui est de côté reste de côté, les plats restent au Menu.
+- Réglages › Liste de courses : 1 ou 2 colonnes, style des articles, animation, bulles, boutons.
+- Plus de liste compacte ni de nom des plats sous chaque article (ils sont dans la fiche).
+
 ## 1.7.0 — 2026-12-19
 - Astuces : appui long sur Recettes (avec un + pour ajouter tout de suite). Sur PC : une ligne dans la colonne de gauche.
 - Liste avec recherche et filtres par catégorie (Acheter, Cuisiner, Rattraper, Conserver), une couleur par catégorie.
