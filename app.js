@@ -24,7 +24,7 @@ import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -552,6 +552,7 @@ function rerendre() {
 function render() {
   if (S.partage && S.pret) return prendrePartage();
   const crs = !estPC() && S.onglet === "courses";
+  document.body.classList.toggle("rec-on", !estPC() && S.onglet === "recettes" && !S.sect);
   document.body.classList.toggle("crs-on", crs); document.body.classList.toggle("crs-mag", crs && enMagasin());
   if (S.bulle && !crs && !estPC()) fermerBulle();
   if (estPC()) { renderCote(); renderRecettes(); renderPanneau(); majCadre(); return; }
@@ -586,7 +587,7 @@ document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preven
 document.addEventListener("gesturestart", e => e.preventDefault());
 
 function renderConnexion() {
-  document.body.classList.remove("crs-on", "crs-mag");
+  document.body.classList.remove("crs-on", "crs-mag", "rec-on");
   $("#titre").textContent = "Foodix";
   $("#sub").textContent = "";
   $("#main").innerHTML = `<div class="vide">Connecte-toi pour retrouver tes recettes<br>sur le téléphone et le PC.
@@ -2434,7 +2435,7 @@ function renderRecettes() {
   const cherche = `<label class="cherche">${icone("search")}<input id="q" type="search" placeholder="Chercher…" value="${esc(f.q)}" autocomplete="off" enterkeyhint="search">
       ${f.q ? `<button data-act="effacer-q" aria-label="Effacer">${icone("x")}</button>` : ""}</label>`;
   const barre = `<div class="barre-r">
-      <button class="chip tri ${S.tri !== "categorie" ? "change" : ""}" data-act="trier" aria-label="Trier">${icone(TRIS[S.tri][1])}<b>${TRIS[S.tri][0]}</b>${S.tri !== "categorie" ? `<span class="tri-x" data-act="tri-reset" aria-label="Revenir au tri par catégorie">${icone("x")}</span>` : ""}</button>
+      ${estPC() ? "" : `<button class="chip ico loupe" data-act="chercher-r" aria-label="Chercher">${icone("search")}</button>`}<button class="chip tri ${S.tri !== "categorie" ? "change" : ""}" data-act="trier" aria-label="Trier">${icone(TRIS[S.tri][1])}<b>${TRIS[S.tri][0]}</b>${S.tri !== "categorie" ? `<span class="tri-x" data-act="tri-reset" aria-label="Revenir au tri par catégorie">${icone("x")}</span>` : ""}</button>
       <button class="chip ico entonnoir ${nf ? "on" : ""}" data-act="filtres" aria-label="Filtres">${icone("entonnoir")}${nf ? `<b>${nf}</b>` : ""}</button>
       <span class="barre-sep"></span>
       ${ico("fav", "star", "Favoris")}${ico("vege", "leaf", "Végé")}${ico("saison", "sun", "De saison")}${ico("avance", "box", "Lunchbox")}${ico("invites", "glass", "Invités")}</div>`;
@@ -2443,7 +2444,7 @@ function renderRecettes() {
       <button class="btn ${panneauOuvert ? "on" : ""}" data-act="panneau">${icone("cart")}Liste</button>
       <button class="btn pri" data-act="nouvelle" id="fab-r">${icone("plus")}Recette</button></div>`
     : `<div class="srow">${cherche}<button class="fab" data-act="nouvelle" id="fab-r" aria-label="Ajouter une recette">${icone("plus")}</button></div>`) + `
-    ${barre}
+    ${estPC() ? barre : `<div class="rec-fixe">${barre}<div class="cats" id="cats" role="group" aria-label="Catégories"></div></div>`}
     <div id="liste"></div>`;
   majListe();
 }
@@ -2453,7 +2454,7 @@ S.tri = TRIS[lireLocal("fx-tri", "categorie")] ? lireLocal("fx-tri", "categorie"
 S.regroupe = lireLocal("fx-regroupe", "1") === "1";
 S.replies = new Set((() => { try { return JSON.parse(lireLocal("fx-replies", "[]")); } catch (e) { return []; } })());
 function choisirTri(v) {
-  S.tri = TRIS[v] ? v : "categorie"; ecrireLocal("fx-tri", S.tri); vibrer("pas"); fermerTri(); renderRecettes();
+  S.tri = TRIS[v] ? v : "categorie"; ecrireLocal("fx-tri", S.tri); S.catOng = ""; vibrer("pas"); fermerTri(); renderRecettes(); hautListe();
 }
 function fermerTri() { const m = $("#menu-tri"); if (m) m.remove(); }
 function ouvrirTri(btn) {
@@ -2464,6 +2465,44 @@ function ouvrirTri(btn) {
     <button class="mt-sw ${S.regroupe ? "on" : ""}" data-act="regroupe">${icone("branche")}Regrouper les variantes<i></i></button>`;
   m.style.left = Math.max(8, b.left) + "px"; m.style.top = (b.bottom + 6) + "px";
   document.body.appendChild(m); vibrer("pas");
+}
+// ---------- Téléphone : filtres + onglets de catégories qui restent en haut (maquette C) ----------
+// Tri par catégorie : l'onglet suit le défilement et y emmène. Autre tri : il filtre (S.catOng, "" = Tout).
+S.catOng = "";
+const VUES_LISTE = ["lignes", "blocs", "deux"];
+const vueListe = () => { const v = lireLocal("fx-liste", "lignes"); return VUES_LISTE.includes(v) ? v : "lignes"; };
+const recCollee = () => { const x = $(".rec-fixe"); return !!x && x.classList.contains("colle"); };
+// Après un filtre ou un tri : retour au début de la liste, sans redescendre l'en-tête
+function hautListe() {
+  if (!recCollee()) return;
+  window.scrollTo(0, $("#liste").getBoundingClientRect().top + scrollY - $(".rec-fixe").offsetHeight); suivreCat(true);
+}
+function majCats(cats, filtre) {
+  const c = $("#cats"); if (!c) return;
+  const l = filtre ? ["", ...cats] : cats;
+  c.hidden = cats.length < 2 && !S.catOng;
+  c.innerHTML = l.map(x => `<button data-cat-r="${esc(x)}" class="${filtre && x === S.catOng ? "on" : ""}">${x ? esc(x.replace(/\s*\(.*\)$/, "")) : "Tout"}</button>`).join("");
+  suivreCat(true);
+}
+function suivreCat(direct) {
+  const fixe = $(".rec-fixe"), c = $("#cats"); if (!fixe) return;
+  let bouge = false;
+  fixe.classList.toggle("colle", scrollY > 0 && fixe.getBoundingClientRect().top <= (parseFloat(getComputedStyle(fixe).top) || 0) + .5);
+  if (S.tri === "categorie") {
+    const bas = fixe.getBoundingClientRect().bottom + 5;
+    let v = null;
+    for (const s of document.querySelectorAll("#liste .sec-r")) if (v === null || s.firstElementChild.getBoundingClientRect().bottom <= bas) v = s.dataset.catS; else break;
+    c.querySelectorAll("button").forEach(b => { const on = b.dataset.catR === v; if (on !== b.classList.contains("on")) { b.classList.toggle("on", on); bouge = true; } });
+  }
+  const on = c.querySelector(".on");
+  if (on && (direct || bouge)) c.scrollTo({ left: on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2, behavior: direct || !animOK() ? "auto" : "smooth" });
+}
+addEventListener("scroll", () => suivreCat(), { passive: true });
+function allerCat(v) {
+  vibrer("pas");
+  if (S.tri !== "categorie") { S.catOng = v; majListe(); return hautListe(); }
+  const s = [...document.querySelectorAll("#liste .sec-r")].find(x => x.dataset.catS === v); if (!s) return;
+  window.scrollTo({ top: s.firstElementChild.getBoundingClientRect().bottom + scrollY - $(".rec-fixe").offsetHeight, behavior: animOK() ? "smooth" : "auto" });
 }
 // Ordre des catégories : réglable (Réglages), sinon Principal seul, Plat complet, Accompagnement, Mezzé / Apéro, les autres, les bases
 const ORDRE_CATS = ["Principal seul", "Plat complet", "Accompagnement", "Mezzé / Apéro"];
@@ -2504,8 +2543,8 @@ function majListe() {
   const ligne = r => {
     const fam = S.regroupe ? familleDe(r) : [r];
     return `<button class="ligne" ${attrs(r)} data-k="${esc(S.regroupe ? cleFamille(r) : r.id)}">${dishImg(r, 28)}
-      <span class="nm">${esc(nomDe(r))}${fam.length > 1 ? `<small>${fam.map(x => esc(x.variante || x.nom)).join(" · ")}</small>` : ""}</span>
-      <span class="ri">${fam.length > 1 ? `<span class="t acc">${fam.length} variantes</span>` : ""}${estBase(r) ? `<span class="t fav">Base</span>` : ""}${estAssemble(r) ? `<span class="t acc">Assemblé</span>` : ""}${icones(r)}</span></button>`;
+      <span class="nm ${fam.length > 1 ? "fam" : ""}"><span class="n1">${esc(nomDe(r))}</span>${fam.length > 1 ? `<small>${fam.map(x => esc(x.variante || x.nom)).join(" · ")}</small>` : ""}</span>
+      <span class="ri">${fam.length > 1 ? `<span class="t acc nbv">${fam.length} variantes</span>` : ""}${estBase(r) ? `<span class="t fav">Base</span>` : ""}${estAssemble(r) ? `<span class="t acc">Assemblé</span>` : ""}${icones(r)}</span></button>`;
   };
   // PC : cartes en grille (même contenu, rangé en hauteur)
   const carte = r => {
@@ -2515,7 +2554,9 @@ function majListe() {
       <span class="nm">${esc(nomDe(r))}</span><span class="mt">${esc(mt)}</span>
       <span class="ri">${estBase(r) ? `<span class="t fav">Base</span>` : ""}${estAssemble(r) ? `<span class="t acc">Assemblé</span>` : ""}${icones(r)}</span></button>`;
   };
-  const bloc = estPC() ? a => `<div class="grille-r">${a.map(carte).join("")}</div>` : a => a.map(ligne).join("");
+  const bloc = estPC() ? a => `<div class="grille-r">${a.map(carte).join("")}</div>` : a => `<div class="grp-l">${a.map(ligne).join("")}</div>`;
+  const catDe = r => r.categorie || "Sans catégorie", presentes = new Set(l.map(catDe)), cats = ordreCategories().filter(c => presentes.has(c));
+  if (S.catOng && !presentes.has(S.catOng)) S.catOng = "";
   // tri
   const nv = (r, k) => r[k] || 99;
   const tri = { nom: (a, b) => nomDe(a).localeCompare(nomDe(b), "fr"), recentes: (a, b) => (b.maj || 0) - (a.maj || 0) || parNom(a, b),
@@ -2524,16 +2565,24 @@ function majListe() {
   if (!l.length) html = S.f.q.trim() ? `<div class="vide">Aucune recette « ${esc(S.f.q.trim())} ».<button class="btn pri cree-q" data-act="nouvelle-q">${icone("plus")}Créer la recette « ${esc(S.f.q.trim().replace(/^./, c => c.toUpperCase()))} »</button></div>`
     : `<div class="vide">Aucune recette ne correspond.</div>`;
   else if (S.tri === "categorie") {
-    html = ordreCategories().map(c => {
-      const g = l.filter(r => (r.categorie || "Sans catégorie") === c).sort((a, b) => nomDe(a).localeCompare(nomDe(b), "fr")); if (!g.length) return "";
+    html = cats.map(c => {
+      const g = l.filter(r => catDe(r) === c).sort((a, b) => nomDe(a).localeCompare(nomDe(b), "fr"));
+      if (!estPC()) return `<section class="sec-r" data-cat-s="${esc(c)}"><h2>${esc(c)}</h2>${bloc(g)}</section>`;
       const replie = S.replies.has(c);
       return `<button class="grp ${replie ? "replie" : ""}" data-grp="${esc(c)}" aria-expanded="${!replie}"><i></i><span>${esc(c)}</span>${icone("down")}</button>${replie ? "" : `<div class="grp-l">${bloc(g)}</div>`}`;
     }).join("");
   } else {
-    const plats = l.filter(r => !estBase(r)).sort(tri), bases = l.filter(estBase).sort(tri);
-    html = bloc(plats) + (bases.length ? `<div class="sec-t"><h3>Bases (sous-recettes)</h3></div>` + bloc(bases) : "");
+    const lc = !estPC() && S.catOng ? l.filter(r => catDe(r) === S.catOng) : l;
+    const plats = lc.filter(r => !estBase(r)).sort(tri), bases = lc.filter(estBase).sort(tri);
+    html = (plats.length ? bloc(plats) : "") + (bases.length ? `<div class="sec-t"><h3>Bases (sous-recettes)</h3></div>` + bloc(bases) : "");
   }
-  $("#liste").innerHTML = html;
+  const el = $("#liste"); el.innerHTML = html;
+  if (!estPC()) {
+    el.className = "v-" + vueListe();
+    // Liste longue : un peu de vide à la fin, pour que la dernière catégorie puisse remonter jusqu'en haut
+    if (el.offsetHeight > innerHeight) el.classList.add("longue");
+    majCats(cats, S.tri !== "categorie");
+  } else el.className = "";
   // recherche sans résultat : le + devient « + Tajine » et ouvre le formulaire avec ce nom
   const fab = $("#fab-r"), q = S.f.q.trim();
   if (fab && !estPC()) {
@@ -4174,7 +4223,7 @@ ReglagesCommuns.init({
   notes: siConnecte(() => NotesIdees.ouvrir(S.idees, sauverIdees)),
   excel: { exporter: siConnecte(exporter), importer: siConnecte(() => $("#fichier").click()) },
   compte: { info: () => uid ? S.compte : "Pas connecté", synchro: blocSync, deconnecter: MODE_DEMO ? null : siConnecte(deconnecter) },
-  reinit: { cles: ["fx-theme", "fx-anim", "fx-vibr", "fx-icones", "fx-veille", "fx-son", "fx-mag", "fx-c-col", "fx-c-art", "fx-c-anim", "fx-c-bul", "fx-c-duo", "fx-astuces", "fx-regroupe", "fx-tri", "fx-replies", "fx-panneau", "fx-lc", "fx-lp"] },
+  reinit: { cles: ["fx-theme", "fx-anim", "fx-vibr", "fx-icones", "fx-veille", "fx-son", "fx-mag", "fx-c-col", "fx-c-art", "fx-c-anim", "fx-c-bul", "fx-c-duo", "fx-astuces", "fx-regroupe", "fx-tri", "fx-liste", "fx-replies", "fx-panneau", "fx-lc", "fx-lp"] },
   pret: () => S.pret && !MODE_DEMO && S.recettes.length > 0,
   // La touche retour est gérée par fermerDessus()
   garde: { ouvrir: () => null, fermer: () => {} },
@@ -4219,6 +4268,8 @@ function ouvrirReglages() {
       ] }
     ] : [],
     affichage: [
+      estPC() ? null : { nom: "Recettes", choix: [["lignes", "Lignes"], ["blocs", "Blocs"], ["deux", "2 colonnes"]], lire: vueListe,
+        changer: v => { ecrireLocal("fx-liste", v); if (S.onglet === "recettes" && !S.sect && $("#liste")) majListe(); } },
       { nom: "Icônes", valeur: () => styleIcones() === "perso" ? "Perso" : "Foodix", ouvrir: ouvrirIcones },
       { nom: "Animations", choix: [["completes", "Complètes"], ["simples", "Simples"]], lire: () => lireLocal("fx-anim", "completes"),
         changer: v => { ecrireLocal("fx-anim", v); document.documentElement.dataset.anim = v; } },
@@ -5137,7 +5188,9 @@ document.addEventListener("click", e => {
   const pref = t.closest("[data-pref]");
   if (pref) { const k = pref.dataset.pref; S.prefs[k] = !S.prefs[k]; sauverPrefs(); vibrer("pas"); return renderMenu(); }
   const bascule = t.closest("[data-bascule]");
-  if (bascule) { const k = bascule.dataset.bascule; S.f[k] = !S.f[k]; vibrer("pas"); return flip("#liste [data-k]", renderRecettes); }
+  if (bascule) { const k = bascule.dataset.bascule; S.f[k] = !S.f[k]; vibrer("pas"); return flip("#liste [data-k]", () => { renderRecettes(); hautListe(); }); }
+  const catR = t.closest("[data-cat-r]");
+  if (catR) return allerCat(catR.dataset.catR);
   if ($("#modal").dataset.form && clicFormulaire(t)) return;
   const lvr = t.closest("[data-livre]");
   if (lvr) return ouvrirLivre(lvr.dataset.livre, lvr.dataset.depuis || "");
@@ -5270,6 +5323,7 @@ document.addEventListener("click", e => {
     case "favori": basculerFavori(); break;
     case "var-menu": { const vm = $("#var-menu"); if (vm) { vm.hidden = !vm.hidden; vibrer("pas"); } break; }
     case "trier": ouvrirTri(el); break;
+    case "chercher-r": window.scrollTo(0, 0); $("#q").focus({ preventScroll: true }); break;
     case "tri": choisirTri(el.dataset.v); break;
     case "tri-reset": choisirTri("categorie"); break;
     case "regroupe": S.regroupe = !S.regroupe; ecrireLocal("fx-regroupe", S.regroupe ? "1" : "0"); vibrer("pas"); fermerTri(); majListe(); break;
@@ -5278,7 +5332,7 @@ document.addEventListener("click", e => {
     case "effacer-q": S.f.q = ""; renderRecettes(); break;
     case "fermer": if (testModifie()) { demanderTest(); break; }
       if (formModifie() && !el.dataset.force) { demanderAbandon(); break; }
-      if ($("#modal").dataset.filtres) { delete $("#modal").dataset.filtres; flip("#liste [data-k]", renderRecettes); } fermerDoux(); break;
+      if ($("#modal").dataset.filtres) { delete $("#modal").dataset.filtres; flip("#liste [data-k]", () => { renderRecettes(); hautListe(); }); } fermerDoux(); break;
     case "fermer-fond": if (t === el && testModifie()) demanderTest(); else if (t === el) { delete $("#modal").dataset.filtres; fermerDoux(); } break; // toucher le fond grisé ferme, pas la fiche elle-même
   }
 });

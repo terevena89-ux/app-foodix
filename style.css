@@ -1502,3 +1502,34 @@ html:has(#bulle-c) { overflow: hidden; }
 :root[data-anim="simples"] .c-da img { animation: none; } @media (prefers-reduced-motion: reduce) { .c-da img, .c-bul { animation: none !important; } }
 .c-db b { position: relative; display: block; margin: 7px auto 0; width: 74px; height: 32px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--accent); } .c-db b::before { content: ""; position: absolute; top: -5px; left: 32px; width: 8px; height: 8px; border: solid var(--accent); border-width: 1.5px 0 0 1.5px; background: var(--carte); transform: rotate(45deg); }
 .c-db.tik b { box-shadow: none; border-radius: 4px 4px 0 0; background: linear-gradient(135deg, var(--creux) 50%, #0000 50%) 0 100% / 8px 5px repeat-x, linear-gradient(225deg, var(--creux) 50%, #0000 50%) 0 100% / 8px 5px repeat-x, linear-gradient(var(--creux), var(--creux)) 0 0 / 100% calc(100% - 5px) no-repeat; } .c-db.tik b::before { border: 0; background: var(--creux); } .c-db.tik b::after { content: ""; position: absolute; left: 8px; right: 8px; top: 10px; border-top: 1.5px dashed var(--discret); }
+
+/* ---------- 1.8.1 : Recettes sur téléphone — filtres et catégories restent en haut, liste au choix ---------- */
+body.rec-on > header { position: static; }
+.rec-fixe { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; margin: 0 -16px; background: var(--fond); }
+.rec-fixe::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: env(safe-area-inset-top, 0px); background: var(--fond); }
+.rec-fixe.colle { box-shadow: 0 1px 0 var(--trait), 0 6px 12px -6px rgb(0 0 0 / .25); }
+.rec-fixe .barre-r { height: 44px; margin: 0; padding: 0 16px; }
+.rec-fixe .entonnoir { margin-left: auto; }
+.rec-fixe .loupe { display: none; }
+.rec-fixe.colle .loupe { display: inline-flex; }
+.rec-fixe.colle .chip.tri { width: 32px; padding: 0; justify-content: center; }
+.rec-fixe.colle .chip.tri b, .rec-fixe.colle .tri-x { display: none; }
+.cats { position: relative; display: flex; gap: 18px; height: 36px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.cats::-webkit-scrollbar { display: none; }
+.cats button { flex-shrink: 0; border: 0; border-bottom: 2.5px solid transparent; background: none; padding: 0; font-weight: 700; font-size: 13.5px; color: var(--discret); white-space: nowrap; }
+.cats button.on { color: var(--accent); border-color: var(--accent); font-weight: 800; }
+.sec-r h2 { margin: 0; padding: 14px 0 6px; font: 800 16px/1.2 var(--titres); }
+#liste.longue .sec-r:last-child { min-height: calc(100vh - 140px); min-height: calc(100dvh - 140px); }
+/* Trois présentations (Réglages › Affichage) */
+:is(.v-lignes, .v-blocs, .v-deux) .ligne { padding: 3px 0; gap: 10px; min-height: 42px; border-bottom: 0; }
+:is(.v-lignes, .v-blocs) .ligne + .ligne { box-shadow: inset 0 1px 0 var(--trait); }
+.v-blocs .grp-l { background: var(--carte); border: 1px solid var(--trait); border-radius: 14px; padding: 2px 12px; }
+.v-deux .grp-l { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.v-deux .ligne { background: var(--carte); border: 1px solid var(--trait); border-radius: 12px; padding: 5px 8px; gap: 8px; min-height: 50px; }
+.v-deux .nm { white-space: normal; font-size: 13.5px; line-height: 1.2; }
+.v-deux .n1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+.v-deux .fam .n1 { -webkit-line-clamp: 1; }
+.v-deux .nm small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-deux .ri { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; gap: 3px; }
+.v-deux .ri .ic { width: 12px; height: 12px; }
+.v-deux .ri .nbv { display: none; }

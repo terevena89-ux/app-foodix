@@ -1,5 +1,11 @@
 # Foodix — journal des nouveautés
 
+## 1.8.1 — 2026-12-20
+- Recettes (téléphone) : en défilant, les filtres et les catégories restent en haut. La catégorie où l’on se trouve s’allume ; la toucher y emmène.
+- Avec un autre tri (Nom, Temps…), les onglets de catégories filtrent, avec un onglet « Tout ».
+- Réglages › Affichage › Recettes : liste en Lignes, Blocs ou 2 colonnes.
+- Sur téléphone, les catégories ne se replient plus.
+
 ## 1.8.0 — 2026-12-20
 - Liste de courses refaite en deux temps : Préparer une liste, puis « Je pars » pour En magasin. L'appli rouvre en magasin si on la ferme en route.
 - En magasin : le caddie avance vers le drapeau à mesure qu'on coche. Toucher le caddie montre ce qu'il y a dedans.
