@@ -1,5 +1,12 @@
 # Foodix — journal des nouveautés
 
+## 1.8.2 — 2026-12-21
+- Menu : chaque plat a ses propres portions (couverts sur l'image du plat). Toucher le plat déplie ses réglages : Portions − / +, et Courses Sans / À faire / Faites.
+- État des courses sous le nom : caddie avec liste orange « Courses à faire (dans la liste) », caddie plein vert « Courses faites » (quand tous ses ingrédients sont cochés, ou marqué à la main), barré « Sans courses », marmite « Cuisiné ».
+- Case « Cuisiné » à droite. « Voir le plat » dans la partie dépliée.
+- Ajouter : Chercher un plat ou Tirer au sort (nombre de plats et portions par plat, filtres). Le bouton « 1 plat » disparaît.
+- Réglages › Affichage › Menu : Mots ou Symboles seuls.
+
 ## 1.8.1 — 2026-12-20
 - Recettes (téléphone) : en défilant, les filtres et les catégories restent en haut. La catégorie où l’on se trouve s’allume ; la toucher y emmène.
 - Avec un autre tri (Nom, Temps…), les onglets de catégories filtrent, avec un onglet « Tout ».

@@ -1533,3 +1533,45 @@ body.rec-on > header { position: static; }
 .v-deux .ri { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; gap: 3px; }
 .v-deux .ri .ic { width: 12px; height: 12px; }
 .v-deux .ri .nbv { display: none; }
+
+/* ---------- Menu (1.8.2) : plat = image + portions, état des courses, case Cuisiné à droite ; touché = déplié ---------- */
+.mn-l { border-bottom: 1px solid var(--trait); }
+.mn-l .rp { border-bottom: 0; gap: 12px; }
+.mn-l .rp-btn { gap: 14px; min-height: 58px; }
+.mn-im { position: relative; display: flex; flex-shrink: 0; }
+.mn-bu { position: absolute; right: -10px; bottom: -8px; height: 20px; padding: 0 5px 0 4px; border-radius: 10px; background: var(--encre); color: var(--fond); border: 2px solid var(--fond);
+  display: flex; align-items: center; gap: 2px; font-weight: 800; font-size: 12px; }
+.mn-bu .ic { width: 10px; height: 10px; stroke-width: 2.4; }
+.mn-l .rp-btn .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+.mn-co { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 12.5px; font-weight: 700; color: var(--discret); white-space: nowrap; overflow: hidden; }
+.mn-co .ic { width: 18px; height: 18px; stroke-width: 2.1; flex-shrink: 0; }
+.mn-co.afaire { color: var(--fav); font-weight: 800; }
+.mn-co.faites { color: var(--accent); font-weight: 800; }
+.mn-co.sans { position: relative; }
+.mn-co.sans::before { content: ""; position: absolute; left: -1px; top: 50%; width: 20px; height: 1.6px; background: currentColor; transform: rotate(-45deg); }
+.mn-dep { padding: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.mn-lg { display: flex; align-items: center; justify-content: space-between; min-height: 46px; }
+.mn-lg > span:first-child, .mn-t { display: flex; align-items: center; gap: 8px; }
+.mn-lg .ic, .mn-t .ic { width: 18px; height: 18px; color: var(--discret); }
+.mn-t { font-size: 12.5px; color: var(--discret); margin-top: 2px; }
+.mn-seg { display: flex; gap: 4px; background: var(--creux); border-radius: 11px; padding: 3px; }
+.mn-seg button { flex: 1; height: 38px; border: 0; background: none; border-radius: 9px; font-weight: 800; font-size: 13px; color: var(--discret); display: flex; gap: 5px; align-items: center; justify-content: center; }
+.mn-seg .ic { width: 16px; height: 16px; }
+.mn-seg .on.sans { background: var(--carte); color: var(--encre); }
+.mn-seg .on.afaire { background: var(--fav); color: var(--carte); }
+.mn-seg .on.faites { background: var(--accent); color: var(--accent-encre); }
+.mn-exp { font-size: 12.5px; color: var(--discret); text-align: center; }
+.mn-voir { align-self: flex-end; font-size: 13px; }
+
+/* Pop-up Ajouter (1.8.2) : Chercher / Tirer au sort */
+.fiche.aj { max-height: 75dvh; }
+.fi-hd .x-rouge { color: var(--danger); }
+.aj-lig { display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; border: 0; background: none; border-bottom: 1px solid var(--trait); font-weight: 700; font-size: 16px; color: var(--encre); text-align: left; }
+.aj-lig:last-child { border-bottom: 0; }
+.aj-lig span { flex: 1; }
+.aj-lig .ic:first-child { color: var(--accent); }
+.aj-lig .ic:last-child { color: var(--discret); }
+.aj-lg { display: flex; align-items: center; justify-content: space-between; min-height: 46px; font-weight: 700; }
+.aj-lg > span:first-child { display: flex; align-items: center; gap: 8px; }
+.aj-lg > span:first-child .ic { width: 18px; height: 18px; color: var(--discret); }
+.aj-res .accepte.autre { color: var(--discret); border-color: var(--trait); background: none; }
