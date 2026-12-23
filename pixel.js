@@ -372,17 +372,20 @@ const MC_PLAT=[
  [/sauce|beurre blanc|bearnaise|marinade/,"gravy"],
 ];
 const MC_TYPE={plate:"steak_and_potatoes",bowl:"beef_stew",salad:"mixed_salad",pan:"fried_rice",gratin:"hotdishcasserole",tart:"pumpkin_pie",
-  burger:"hamburger",sandwich:"blt",wrap:"mutton_wrap",sauce:"gravy",roast:"roast_chicken",fish:"grilled_salmon"};
+  burger:"hamburger",sandwich:"blt",wrap:"mutton_wrap",sauce:"gravy",roast:"roast_chicken",fish:"grilled_salmon",
+  pizza:"supremepizza",pasta:"spagetti",noodles:"vegetable_noodles",rice:"cooked_rice",puree:"mashedpotatoes",frites:"fries",viande:"cooked_beef",
+  saucisses:"sausage",pane:"schnitzel",farci:"stuffedpepper",jar:"pz_pickles",galette:"naan"};
 // Recherche dans le choix de texture : nom anglais de la texture, ou mot français d'une règle ci-dessus (« fromage » -> cheese…)
 function mcCherche(q){
   q=norm(q); const cles=Object.keys(MC.tex); if(!q) return cles;
   const out=new Set(), qe=q.replace(/ /g,"");
-  cles.forEach(k=>{ if(k.replace(/[_-]/g,"").includes(qe)) out.add(k); });
+  cles.forEach(k=>{ if(k.replace(/[_-]/g,"").includes(qe) || (MC.noms && MC.noms[k] || "").includes(q)) out.add(k); });
   const mots=new Set();
   [...MC_ING, ...MC_PLAT].forEach(([re,t])=>{ if(t && MC.tex[t] && (re.test(q) || re.source.includes(q))) { out.add(t); if(MC_ING.some(r=>r[1]===t) && t.length>3) mots.add(t.replace(/_.*$/,"")); } });
   // « fromage » -> cheese -> aussi goat_cheese_slice, grilled_cheese…
   if(mots.size) cles.forEach(k=>{ for(const m of mots) if(k.includes(m)) { out.add(k); break; } });
-  return [...out];
+  const exact=k=>(MC.noms && MC.noms[k] || "").split(" ").includes(q);   // « poire » avant « poireau »
+  return [...out].sort((a,b)=>exact(b)-exact(a));
 }
 // Articles ménagers : quelques textures dédiées (paquet v3, pz_ = Project Zomboid), sinon le carton « package » par défaut
 const MC_MENAGE=[[/brosse a dent/,"pz_toothbrush"],[/dentifrice/,"pz_toothpaste"],[/papier toilette|pq|papier wc/,"pz_toiletpaper"],
@@ -391,7 +394,7 @@ const MC_MENAGE=[[/brosse a dent/,"pz_toothbrush"],[/dentifrice/,"pz_toothpaste"
   [/savon|gel douche|shampoing/,"soapy"],[/mouchoir|pansement|coton/,"bandage"]];
 // Texture Minecraft d'un ingrédient (nom de la texture), ou "" s'il n'y en a pas : on garde alors le dessin Foodix
 function mcIng(name, icone, mc, menage){
-  if(!MC.actif) return "";
+  if(!MC.actif || mc==="-") return "";   // « - » : dessin Foodix voulu
   if(mc && MC.tex[mc]) return mc;
   if(menage){ const m=MC_MENAGE.find(([re])=>re.test(norm(name))); const t=m && MC.tex[m[1]] ? m[1] : "package"; return MC.tex[t] ? t : ""; }
   const n=norm(name), m=MC_ING.find(([re])=>re.test(n));
@@ -444,14 +447,25 @@ function dishType(r){
   return "plate";
 }
 
+// Texture d'un plat : choisie, sinon d'après le nom, sinon d'après le genre de plat (nom, puis catégorie et préparation). « - » : dessin Foodix voulu.
+const MC_CATEGORIE=[[/dessert|sucre|gateau/,"cheesecake"],[/sauce|marinade|base/,"gravy"],[/entree/,"mixed_salad"],[/apero|mezze/,"chipsanddip"]];
+const MC_PREPA=[[/mijot/,"beef_stew"],[/four/,"hotdishcasserole"],[/sans cuisson/,"mixed_salad"]];
+function mcPlat(r){
+  if(r.mc==="-") return "";
+  if(r.mc && MC.tex[r.mc]) return r.mc;
+  const n=norm(r.nom || (r.id || "").replace(/-/g, " ")), m=MC_PLAT.find(([re])=>re.test(n)); if(m && MC.tex[m[1]]) return m[1];
+  const type=dishType(r), de=(l,v)=>(l.find(([re])=>re.test(norm(v)))||[])[1];
+  const t=type==="plate" && (de(MC_CATEGORIE,r.categorie) || de(MC_PREPA,r.preparation)) || MC_TYPE[type];
+  return MC.tex[t] ? t : "";
+}
+
 // Dessin d'une recette : un gabarit (bol, poêle…) rempli avec la couleur
 // des 3 premiers ingrédients qui ne viennent pas du placard.
 function dishImg(r, px = 40) {
   const pe = MC.perso && !persoOff && PERSO["r:" + r.id]; if (pe) return persoBalise(pe, px, "dish");
   if (MC.actif) {
-    const n = norm(r.nom || (r.id || "").replace(/-/g, " ")), m = MC_PLAT.find(([re]) => re.test(n));
-    const t = r.mc && MC.tex[r.mc] ? r.mc : m && MC.tex[m[1]] ? m[1] : MC_TYPE[dishType(r)];
-    if (MC.tex[t]) return mcBalise(t, px, "px dish");
+    const t = mcPlat(r);
+    if (t) return mcBalise(t, px, "px dish");
   }
   const key = "d|" + r.id + "|" + (r.ingredients || []).join(";");
   if (!spriteCache.has(key)) {
@@ -471,4 +485,4 @@ function dishImg(r, px = 40) {
   return `<img class="px dish" src="${spriteCache.get(key)}" width="${px}" height="${px}" alt="">`;
 }
 
-export { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLE_ORDER, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, dishType, MC, mcIng, mcCherche, PERSO, brut };
+export { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLE_ORDER, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, dishType, MC, mcIng, mcPlat, mcCherche, PERSO, brut };

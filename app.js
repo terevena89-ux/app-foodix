@@ -19,14 +19,14 @@ let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedir
   collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, deleteField, terminate, clearIndexedDbPersistence;
 import { firebaseConfig } from "./firebase-config.js";
 import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } from "./excel-style.js";
-import { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, MC, mcCherche, PERSO, brut } from "./pixel.js";
+import { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, MC, mcIng, mcPlat, mcCherche, PERSO, brut } from "./pixel.js";
 import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 // Version PC (2.0.0) : tout est dans pc.js / pc.css ; ici, seulement des aiguillages « estPC() »
 import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC, clicPC, ouvertPC, fermerDessusPC, fichePC, couperIng, echelle, formPC, brancherFormPC, lireIngsPC, lireEtapesPC, livresPC } from "./pc.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.0.4";
+const VERSION = "2.0.5";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -72,6 +72,7 @@ const S = {
   partage: new URLSearchParams(location.search).has("partage"),   // ouvert par Partager › Foodix
   cp: null,                               // mode Compléter (voir 7 ter)
   idees: "",                              // Réglages › Notes : idées d'amélioration (synchronisées)
+  ic: {},                                 // icônes à vérifier (2.0.5), voir « Icônes à vérifier »
   avantImport: null,                      // copie de secours d'avant le dernier import : { quand, mode, recettes, banque }
   onglet: lireLocal("fx-onglet", "courses"),
   // filtres de l'écran Recettes
@@ -296,7 +297,7 @@ function sauverAvantImport(c) {
 
 // Mode démo : tout est recopié dans le navigateur après chaque modification
 function sauverDemo() {
-  try { localStorage.setItem("fx-demo", JSON.stringify({ recettes: S.recettes, menus: S.menus, prefs: S.prefs, toujours: S.toujours, banque: S.banque, idees: S.idees, propo: S.propo, histo: S.histo, suivi: S.suivi })); } catch (e) { /* plein ou bloqué */ }
+  try { localStorage.setItem("fx-demo", JSON.stringify({ recettes: S.recettes, menus: S.menus, prefs: S.prefs, toujours: S.toujours, banque: S.banque, idees: S.idees, propo: S.propo, histo: S.histo, suivi: S.suivi, ic: S.ic })); } catch (e) { /* plein ou bloqué */ }
 }
 function demarrerDemo() {
   let d = {};
@@ -312,7 +313,8 @@ function demarrerDemo() {
   migrerTags();
   S.idees = d.idees || "";
   S.suivi = estObj(d.suivi) ? d.suivi : null;
-  recus = { recettes: true, donnees: true, suivi: true }; demarrerSuivi();
+  S.ic = estObj(d.ic) ? d.ic : {};
+  recus = { recettes: true, donnees: true, suivi: true, tex: true, perso: true, ic: true }; demarrerSuivi();
   try { MC.tex = JSON.parse(localStorage.getItem("fx-demo-tex")) || {}; } catch (e) { MC.tex = {}; }
   try { Object.assign(PERSO, JSON.parse(localStorage.getItem("fx-demo-icones")) || {}); } catch (e) { /* rien de gardé */ }
   try { S.avantImport = JSON.parse(localStorage.getItem("fx-demo-avant-import")); } catch (e) { S.avantImport = null; }
@@ -340,7 +342,7 @@ window.addEventListener("offline", () => majSynchro());
 
 // Écoute la base : chaque changement (venu de ce téléphone ou du PC) redessine l'écran
 function ecouter() {
-  S.suivi = null; recus = {};
+  S.suivi = null; S.ic = {}; recus = {};
   arrets.push(onSnapshot(collRecettes(), { includeMetadataChanges: true }, snap => {
     majSynchro(snap.metadata);
     const recu = snap.docs.map(d => d.data());
@@ -376,15 +378,22 @@ function ecouter() {
       if (!S.suivi || stable(recu) !== stable(S.suivi)) { S.suivi = recu; rerendre(); }
     } else if (!snap.metadata.fromCache) { recus.suivi = true; demarrerSuivi(); }
   }, err => console.error(err)));
+  arrets.push(onSnapshot(refIc(), { includeMetadataChanges: true }, snap => {
+    const recu = snap.exists() && estObj(snap.data().l) ? snap.data().l : {};
+    if (!snap.metadata.fromCache) recus.ic = true;
+    if (stable(recu) !== stable(S.ic)) { S.ic = recu; rerendre(); }
+  }, err => console.error(err)));
   // Images reçues : seulement des images en data: (jamais une adresse ou du code glissé dans un src)
   const estImage = v => typeof v === "string" && v.startsWith("data:image/");
-  arrets.push(onSnapshot(collTextures(), snap => {
+  arrets.push(onSnapshot(collTextures(), { includeMetadataChanges: true }, snap => {
+    if (!snap.metadata.fromCache) recus.tex = true;
     const tex = {};
     snap.docs.forEach(d => Object.entries(d.data().tex || {}).forEach(([k, v]) => { if (estImage(v)) tex[k] = v; }));
     nbMorceaux = Math.max(nbMorceaux, snap.docs.length);
     if (JSON.stringify(tex) !== JSON.stringify(MC.tex)) { MC.tex = tex; appliquerIcones(); rerendre(); }
   }, err => console.error(err)));
-  arrets.push(onSnapshot(collIcones(), snap => {
+  arrets.push(onSnapshot(collIcones(), { includeMetadataChanges: true }, snap => {
+    if (!snap.metadata.fromCache) recus.perso = true;
     const recu = {};
     snap.docs.forEach(d => { const x = d.data(); if (x.cle && estImage(x.src)) recu[x.cle] = x; });
     if (JSON.stringify(recu) !== JSON.stringify(PERSO)) { Object.keys(PERSO).forEach(k => delete PERSO[k]); Object.assign(PERSO, recu); rerendre(); }
@@ -579,6 +588,7 @@ function rerendre() {
   const ast = astuceOuverte(), hAst = ast && $("#modal .fiche").scrollTop;
   if (ast) { sansAnim(() => ouvrirAstuce(ast)); const f = $("#modal .fiche"); if (f) f.scrollTop = hAst; }
   if (S.bq.ouvert || S.bq.detail) majBanque();
+  if ($("#icv-ecran") && !$("#ic-pop")) majIcv();
   if ($("#cp-ecran")) majCp(false);  // venu de l'autre appareil : pas pendant qu'on tape
 }
 
@@ -2042,7 +2052,7 @@ function ouvrirReglCourses() {
 //   menage : produit ménager   rec : « récurrent » (proposé à chaque nouvelle liste)
 //   rayon : rayon choisi (sinon deviné d'après le nom)   icone : dessin choisi (sinon deviné)
 //   placard : « souvent déjà au placard » (vrai / faux choisi à la main, sinon deviné d'après le nom)
-//   note : texte libre   prix : repère { v, u: "kg" | "L" | "pièce" }   vars : marques et variétés [{ n, a: 1 aimé | -1 pas aimé | 0, t? }]
+//   note : texte libre   prix : repère { v, u: "kg" | "L" | "pièce" }   vars : marques et variétés [{ n, a: 1 aimé | -1 pas aimé | 0, t?, mc? texture à elle }]
 
 // cleBrute : le nom tel qu'écrit. cleBanque : la fiche où il est rangé (« poivron rouge » -> « poivron » si c'en est une variante).
 const cleBrute = nom => { const it = parseItem(nom); return it && it.key ? it.key : norm(nom); };
@@ -2092,7 +2102,7 @@ const rayonsDe = menage => listeRayons(menage).map(r => r.id);
 const libelleRayon = id => (rayonDe(suivreRenvoi(id)) || { nom: aisleLabel(id) }).nom;
 const entreeDe = cle => S.banque.find(x => cleStockee(x) === cle);
 // Dessin d'un ingrédient (celui choisi dans la banque, sinon deviné d'après le nom)
-const imgIng = (nom0, px = 18) => { const nom = ingPourIcone(nom0); const b = entreeDe(cleBanque(nom)); return ingImg(nom, px, b && b.icone, b && b.mc, b && b.menage); };
+const imgIng = (nom0, px = 18) => { const nom = ingPourIcone(nom0); const l = liens().get(cleBrute(nom)), b = entreeDe(cleBanque(nom)); return ingImg(nom, px, b && b.icone, l && l.v.mc || b && b.mc, b && b.menage); };
 
 function banque() {
   liensC = null;
@@ -2289,7 +2299,7 @@ function htmlListeBanque(tous) {
   $("#bq-onglets").innerHTML = `<div class="seg bq-seg">
       <button class="${men ? "" : "on"}${pt(false)}" data-act="bq-onglet" data-v="ing">Ingrédients</button>
       <button class="${men ? "on" : ""}${pt(true)}" data-act="bq-onglet" data-v="menage">Produits ménagers</button></div>
-    <div class="defile" style="margin:0;padding:0">${ici ? `<button class="chip ${S.bq.verif ? "on" : ""}" data-act="bq-verif">${icone("search")}À vérifier</button>` : ""}<button class="chip ${S.bq.rec ? "on" : ""}" data-act="bq-rec">${icone("refresh")}Récurrents</button><button class="chip ${S.bq.placard ? "on" : ""}" data-act="bq-placard">${icone("box")}Placard</button>${S.bq.choisir ? "" : `<button class="chip ${S.bq.sel ? "on" : ""}" data-act="bqs-choisir">${icone("check")}Choisir</button>`}</div>`;
+    <div class="defile" style="margin:0;padding:0">${ici ? `<button class="chip ${S.bq.verif ? "on" : ""}" data-act="bq-verif">${icone("search")}À vérifier</button>` : ""}${!S.bq.choisir && listeIc().length ? `<button class="chip" data-act="icv-ouvrir">${icone("grid")}Icônes</button>` : ""}<button class="chip ${S.bq.rec ? "on" : ""}" data-act="bq-rec">${icone("refresh")}Récurrents</button><button class="chip ${S.bq.placard ? "on" : ""}" data-act="bq-placard">${icone("box")}Placard</button>${S.bq.choisir ? "" : `<button class="chip ${S.bq.sel ? "on" : ""}" data-act="bqs-choisir">${icone("check")}Choisir</button>`}</div>`;
   const liste = filtreBanque(tous);
   const m = menuEnCours(), dansListe = new Set(((m && m.ajouts) || []).map(cleBanque));
   let html = "";
@@ -2338,7 +2348,7 @@ function majFicheIng() {
       items: () => sousDe(e.rayon).map(s => ({ v: s.id, t: s.nom })), choisir: v => { majEntree(e.cle, { sous: v }); majBanque(); },
       nouveau: "Nouvelle sous-catégorie", ajouter: v => { majEntree(e.cle, { sous: creerSous(e.rayon, v) }); majBanque(); } })}</div>
     <div class="fo-bsc">${tags.map(([act, ic, t, on, k]) => `<button type="button" class="bsc ${on ? "on" : ""}" data-act="${act}" data-teinte="${k}">${icone(ic)}${t}</button>`).join("")}</div>
-    <div class="champ"><span class="lbl">Variantes</span><div>${(e.vars || []).map((v, i) => `<div class="va">${btnAvis(v.a, `data-va-avis="${i}"`)}<button type="button" class="va-t" data-va="${i}"><b>${esc(v.n)}</b>${v.t ? `<span>${esc(v.t)}</span>` : ""}</button>${(k => k.length ? `<button type="button" class="va-nb ${fv === v.n ? "on" : ""}" data-va-rec="${esc(v.n)}">${k.length} recette${k.length > 1 ? "s" : ""}${icone(fv === v.n ? "x" : "right")}</button>` : "")(e.parVar[v.n] || [])}</div>`).join("")}
+    <div class="champ"><span class="lbl">Variantes</span><div>${(e.vars || []).map((v, i) => `<div class="va">${btnAvis(v.a, `data-va-avis="${i}"`)}<button type="button" class="va-t" data-va="${i}">${v.mc && mcActif() ? imgIng(ecrit(e, v), 18) : ""}<b>${esc(v.n)}</b>${v.t ? `<span>${esc(v.t)}</span>` : ""}</button>${(k => k.length ? `<button type="button" class="va-nb ${fv === v.n ? "on" : ""}" data-va-rec="${esc(v.n)}">${k.length} recette${k.length > 1 ? "s" : ""}${icone(fv === v.n ? "x" : "right")}</button>` : "")(e.parVar[v.n] || [])}</div>`).join("")}
       <button type="button" class="va-plus" data-va="-1">${icone("plus")}Ajouter</button></div></div>
     <div class="champ"><label class="lbl" for="bq-note">Note</label><textarea class="saisie" id="bq-note" rows="1">${esc(e.note || "")}</textarea></div>
     ${champAstuces(e.cle)}
@@ -2403,13 +2413,13 @@ function ouvrirVariete(i) {
   const fiche = banque().find(x => x.cle === cle); if (!fiche) return;
   // ingrédients dont le nom commence pareil (« poivron rouge ») : les relier d'un toucher
   const proches = v ? [] : banque().filter(x => x.menage === fiche.menage && x.cle.startsWith(cle + " ")).slice(0, 8);
-  petiteFenetre("Variante", `<input class="saisie" id="pop-nom" placeholder="Rouge, bio, une marque…" aria-label="Nom" autocomplete="off" enterkeyhint="done" value="${esc(v ? v.n : "")}">
+  petiteFenetre("Variante", `${v && mcActif() ? `<button type="button" class="btn va-ic" data-act="va-icone">${imgIng(ecrit(fiche, v), 24)}Icône</button>` : ""}<input class="saisie" id="pop-nom" placeholder="Rouge, bio, une marque…" aria-label="Nom" autocomplete="off" enterkeyhint="done" value="${esc(v ? v.n : "")}">
     ${proches.length ? `<div class="pastilles">${proches.map(x => `<button type="button" class="chip" data-va-lier="${esc(x.cle)}">${icone("link")}${esc(x.court)}</button>`).join("")}</div>` : ""}
     ${segPop([[1, icone("pouce") + "Aimé"], [0, "Sans avis"], [-1, icone("pouce", "bas") + "Pas aimé"]], v ? v.a || 0 : 0)}
     <textarea class="saisie" id="pop-note" rows="2" placeholder="Note" aria-label="Note">${esc(v ? v.t || "" : "")}</textarea>`, () => {
     const n = $("#pop-nom").value.trim(), t = $("#pop-note").value.trim(), a = +segPopVal(), l = varsDe(cle);
     if (!n && !v) return t ? toast("Il manque le nom : rien n'a été ajouté") : 0;
-    const nv = Object.assign({ n: n || v.n, a }, t ? { t } : {}, v && v.e ? { e: v.e } : {});   // nom vidé : on garde l'ancien
+    const nv = Object.assign({ n: n || v.n, a }, t ? { t } : {}, v && v.e ? { e: v.e } : {}, v && v.mc ? { mc: v.mc } : {});   // nom vidé : on garde l'ancien
     if (v && stable(nv) === stable(v)) return;
     if (l.some((x, k) => k !== i && norm(x.n) === norm(nv.n))) return toast("« " + nv.n + " » existe déjà");
     const f = banque().find(x => x.cle === cle);
@@ -2504,6 +2514,158 @@ function toutValider() {
   toast(l.length > 1 ? l.length + " articles vérifiés" : "1 article vérifié", () => { retour(); S.bq.verif = true; majBanque(); });
 }
 
+/* ---------- Icônes à vérifier (2.0.5) ----------
+   Paquet foodix-icones (.json, hors dépôt : images de jeux) : textures + à qui elles vont. S.ic = { clé: { de, vers, main? } },
+   clé « i:<ingrédient> », « v:<fiche>|<variante> », « r:<id recette> » ; de = texture d'avant (« - » = dessin Foodix).
+   main : icône choisie à la main (mc, icone, atelier), gardée ; « vers » n'est qu'une proposition.
+   Une entrée ne compte plus dès que l'icône a changé autrement (enAttenteIc) : rien à tenir à jour ailleurs. */
+const avecMC = f => { const a = MC.actif; MC.actif = true; try { return f(); } finally { MC.actif = a; } };
+const RAYON_REC = r => r.categorie || "Sans catégorie";
+// Cibles actuelles : clé -> { nom, mc, perso, dessin(tex, px), poser(tex) }
+function ciblesIc() {
+  const C = new Map();
+  banque().forEach(e => {
+    const img = (tex, px, nom = e.nom, ic = e.icone) => avecMC(() => brut(() => ingImg(nom, px, ic, tex, e.menage)));
+    const parent = () => e.mc || avecMC(() => mcIng(e.nom, e.icone, "", e.menage)) || "-";
+    C.set("i:" + e.cle, { nom: e.court, onglet: e.menage ? "men" : "ing", groupe: e.rayon, mc: e.mc || "", perso: "i:" + e.cle, main: !!(e.mc || e.icone), auto: parent, dessin: img,
+      poser: tex => poserEntree(e.cle, { mc: tex }) });
+    (e.vars || []).forEach(v => C.set("v:" + e.cle + "|" + norm(v.n), { nom: ecrit(e, v), onglet: e.menage ? "men" : "ing", groupe: e.rayon, mc: v.mc || "", perso: "", main: !!v.mc, auto: parent, dessin: (tex, px) => img(tex, px, ecrit(e, v)),
+      poser: tex => { const l = varsDe(e.cle), x = l.find(y => norm(y.n) === norm(v.n)); if (x) { if (tex) x.mc = tex; else delete x.mc; poserEntree(e.cle, { vars: l }); } } }));
+  });
+  S.recettes.forEach(r => C.set("r:" + r.id, { nom: r.nom, onglet: "rec", groupe: RAYON_REC(r), mc: r.mc || "", perso: "r:" + r.id, main: !!r.mc, auto: () => avecMC(() => mcPlat(Object.assign({}, r, { mc: "" }))) || "-",
+    dessin: (tex, px) => avecMC(() => brut(() => dishImg(Object.assign({}, r, { mc: tex }), px))),
+    poser: tex => { if (tex) r.mc = tex; else delete r.mc; ecrireRecette(r); } }));
+  return C;
+}
+const enAttenteIc = (x, c) => !!x && !!c && !!MC.tex[x.vers] && (x.main ? c.mc !== x.vers : c.mc === x.vers && !(c.perso && PERSO[c.perso]));
+function listeIc() {
+  if (!Object.keys(S.ic).length) return [];
+  const C = ciblesIc();
+  return Object.entries(S.ic).filter(([k, x]) => enAttenteIc(x, C.get(k))).map(([k, x]) => Object.assign({ k, x }, C.get(k)));
+}
+const refIc = () => doc(db, "users", uid, NOM_APPLI, "donnees", "suivi", "icones");
+function noterIc(chg) {   // { clé: entrée | null }. Rend de quoi revenir en arrière.
+  const avant = {};
+  Object.entries(chg).forEach(([k, v]) => { avant[k] = S.ic[k] || null; if (v) S.ic[k] = v; else delete S.ic[k]; });
+  if (!Object.keys(chg).length) return () => {};   // jamais de carte vide (voir sauverBanque)
+  if (MODE_DEMO) sauverDemo();
+  else setDoc(refIc(), { l: Object.fromEntries(Object.entries(chg).map(([k, v]) => [k, v || deleteField()])) }, { merge: true }).catch(erreurEcriture);
+  return () => noterIc(avant);
+}
+
+function importerPaquetIc(p) {
+  // Sur une copie locale incomplète, on écraserait des textures ou des réglages pas encore reçus
+  if (!["recettes", "donnees", "tex", "perso", "ic"].every(k => recus[k])) return toast("Connexion nécessaire : réessaie dans un instant");
+  const neuf = {}, l = v => Array.isArray(v) ? v.filter(Array.isArray) : [];
+  Object.entries(p.textures || {}).forEach(([k, d]) => { if (typeof d === "string" && d.startsWith("data:image/png;base64,") && d.length < 20000) neuf[k] = d; });
+  const copieAvant = { quand: Date.now(), mode: "fusion", recettes: copie(S.recettes), banque: copie(S.banque), rayons: copie(S.prefs.rayons || null) };
+  if (!sauverAvantImport(copieAvant)) return toast("Copie de secours impossible : import annulé");
+  S.avantImport = copieAvant;
+  // « avant » se calcule avec les textures d'AVANT : en ajouter change déjà certaines icônes automatiques
+  const C = ciblesIc(), voulu = new Map(), dejaTex = MC.tex;
+  [...l(p.ing), ...l(p.men)].forEach(([nom, tex]) => { const k = "i:" + cleBrute(String(nom)); if (C.has(k) && !voulu.has(k)) voulu.set(k, tex); });
+  l(p.vars).forEach(([ing, n, tex]) => voulu.set("v:" + cleBrute(String(ing)) + "|" + norm(n), tex));
+  l(p.rec).forEach(([id, tex]) => voulu.set("r:" + id, tex));
+  const chg = {}, recs = [], parCle = new Map(S.banque.map(b => [cleStockee(b), b])), fiches = new Map(banque().map(e => [e.cle, e]));
+  const entree = cle => { let b = parCle.get(cle); const e = fiches.get(cle); if (!b) { b = { nom: e.nom, cle, menage: e.menage, rec: false }; S.banque.push(b); parCle.set(cle, b); } return b; };
+  voulu.forEach((tex, k) => {
+    const c = C.get(k); if (!c || !neuf[tex] || c.mc === tex) return;
+    const main = c.main || !!(c.perso && PERSO[c.perso]), de = c.mc || c.auto();
+    if (!main && de === tex && dejaTex[tex]) return;   // déjà la bonne
+    chg[k] = Object.assign({ de, vers: tex }, main ? { main: true } : {});
+    if (main) return;
+    const cle = k.slice(2);
+    if (k[0] === "i") entree(cle).mc = tex;
+    else if (k[0] === "v") { const i = cle.lastIndexOf("|"), v = (entree(cle.slice(0, i)).vars || []).find(x => norm(x.n) === cle.slice(i + 1)); if (v) v.mc = tex; }
+    else { const r = recette(cle); r.mc = tex; recs.push(r); }
+  });
+  MC.tex = Object.assign({}, MC.tex, neuf); sauverTextures(); appliquerIcones();
+  const n = Object.keys(chg).length;
+  if (n) { sauverBanque(); if (recs.length) ecrireRecettes(recs); noterIc(chg); }
+  fermer(); render();
+  if (n) ouvrirIcv(); else toast("Icônes déjà à jour");
+}
+
+let icvOnglet = "";
+const ONGLETS_ICV = [["ing", "Ingrédients"], ["men", "Ménagers"], ["rec", "Recettes"]];
+function ouvrirIcv() {
+  fermer(); fermerBanque(); icvOnglet = "";
+  const ec = document.createElement("div");
+  ec.id = "icv-ecran"; ec.className = "bq-ecran cp-ecran";
+  ec.innerHTML = `<div class="bq-in"><div class="bq-hd"><button class="ib" data-act="icv-fermer" aria-label="Fermer">${icone("left")}</button><h2>Icônes à vérifier</h2></div>
+    <div class="bq-barre" id="icv-haut"></div><div class="bq-corps" id="icv-corps"></div></div>`;
+  document.body.appendChild(ec); majIcv();
+}
+function fermerIcv() { const ec = $("#icv-ecran"); if (ec) ec.remove(); render(); }
+function majIcv() {
+  const corps = $("#icv-corps"); if (!corps) return;
+  const tout = listeIc(), nb = o => tout.filter(x => x.onglet === o).length, haut = corps.scrollTop;
+  if (!nb(icvOnglet)) icvOnglet = (ONGLETS_ICV.find(o => nb(o[0])) || ["ing"])[0];
+  $("#icv-haut").innerHTML = tout.length ? `<div class="seg bq-seg">${ONGLETS_ICV.map(([v, t]) => `<button class="${icvOnglet === v ? "on" : ""}" data-icv-ong="${v}" ${nb(v) ? "" : "disabled"}>${t} <span class="num">${nb(v) || ""}</span></button>`).join("")}</div>
+    ${styleIcones() === "perso" ? "" : `<p class="sub icv-st">Cet appareil est en style Foodix : ces icônes se voient en style Perso.</p>`}` : "";
+  const l = tout.filter(x => x.onglet === icvOnglet).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const groupes = icvOnglet === "rec" ? [...new Set(l.map(x => x.groupe))].sort((a, b) => (a === "Sans catégorie") - (b === "Sans catégorie") || a.localeCompare(b, "fr")) : rayonsDe(icvOnglet === "men");
+  corps.innerHTML = groupes.map(g => {
+    const s = l.filter(x => x.groupe === g); if (!s.length) return "";
+    return `<div class="rayon"><h3 class="icv-t"><span>${esc(icvOnglet === "rec" ? g : libelleRayon(g))}</span><button type="button" class="btn" data-icv-ok="${esc(g)}">${icone("check")}Valider ${s.length > 1 ? "les " + s.length : ""}</button></h3>
+      <div class="icv-g">${s.map(x => `<button type="button" class="icv${x.x.main ? " main" : ""}" data-icv="${esc(x.k)}"><span class="icv-d"><span class="${x.x.main ? "ici" : ""}">${avantIc(x, 30)}</span>${icone("right")}<span class="${x.x.main ? "" : "ici"}">${x.dessin(x.x.vers, 30)}</span></span><span class="nm">${esc(x.nom)}</span></button>`).join("")}</div></div>`;
+  }).join("") || `<div class="cp-fin"><div class="cp-bravo">${icone("check")}</div><h3>Tout est vérifié !</h3></div>`;
+  corps.scrollTop = haut;
+}
+// Icône d'avant ; choisie à la main : celle d'aujourd'hui, atelier compris
+const avantIc = (x, px) => { const p = x.x.main && x.perso && PERSO[x.perso]; return p ? `<img class="px ${p.pixel ? "" : "lisse"}" src="${p.src}" width="${px}" height="${px}" alt="">` : x.dessin(x.x.de, px); };
+function validerIcv(g) {
+  const l = listeIc().filter(x => x.onglet === icvOnglet && x.groupe === g); if (!l.length) return;
+  const retour = noterIc(Object.fromEntries(l.map(x => [x.k, null])));   // ce qui est affiché reste
+  vibrer("coche"); majIcv();
+  toast(l.length > 1 ? l.length + " icônes validées" : "1 icône validée", () => { retour(); majIcv(); });
+}
+function choisirIcv(k, tex) {
+  const x = listeIc().find(y => y.k === k); fermerIconesIng(); if (!x) return majIcv();
+  const mc = x.mc, atelier = x.perso && PERSO[x.perso];
+  const garde = tex === "avant" && x.x.main;   // la mienne : rien à changer
+  if (!garde) {
+    x.poser(tex === "avant" ? x.x.de : tex);
+    if (atelier) effacerIcone(x.perso);   // sinon l'icône d'atelier resterait devant
+    if (k[0] !== "r") sauverBanque();
+  }
+  const retour = noterIc({ [k]: null });
+  vibrer("coche"); majIcv();
+  toast("« " + x.nom + " » vérifiée", () => {
+    if (!garde) { const c = ciblesIc().get(k); if (c) c.poser(mc); if (atelier) sauverIcone(x.perso, atelier); if (k[0] !== "r") sauverBanque(); }
+    retour(); majIcv();
+  });
+}
+let icvCle = "";
+function ouvrirChoixIcv(k) {
+  const x = listeIc().find(y => y.k === k); if (!x) return majIcv();
+  fermerIconesIng(); icvCle = k; texQ = ""; nommerTextures();
+  const p = document.createElement("div"); p.id = "ic-pop"; p.className = "voile centre ic-pop";
+  p.innerHTML = `<div class="fiche petite icv-p" role="dialog" aria-label="${esc(x.nom)}"><div class="fi-hd"><h2 class="titre-r" style="flex:1">${esc(x.nom)}</h2><button type="button" class="ib" data-act="ic-fermer" aria-label="Fermer">${icone("x")}</button></div>
+    <div class="icv-2"><button type="button" data-icv-choix="avant">${avantIc(x, 56)}<b>${x.x.main ? "La mienne" : "L'ancienne"}</b></button><button type="button" data-icv-choix="${esc(x.x.vers)}">${x.dessin(x.x.vers, 56)}<b>La nouvelle</b></button></div>
+    <span class="lbl">Une autre</span>${htmlChoixTex("icv-choix", "", "")}</div>`;
+  document.body.appendChild(p);
+}
+// Recherche en français : une texture porte aussi le nom de ce qui l'utilise
+function nommerTextures() {
+  const N = MC.noms = {}, plus = (t, n) => { if (t) N[t] = (N[t] || "") + " " + norm(n); };
+  S.banque.forEach(b => { plus(b.mc, b.nom); (b.vars || []).forEach(v => plus(v.mc, ecrit(b, v))); });
+  S.recettes.forEach(r => plus(r.mc, r.nom));
+}
+function clicIcv(t) {
+  const v = (k, f) => { const b = t.closest && t.closest(`[data-${k}]`); if (!b) return false; f(b.getAttribute("data-" + k)); return true; };
+  return v("icv-choix", tex => choisirIcv(icvCle, tex)) || v("icv-ok", validerIcv) || v("icv-ong", o => { icvOnglet = o; vibrer("pas"); majIcv(); $("#icv-corps").scrollTop = 0; }) || v("icv", ouvrirChoixIcv)
+    || v("va-mc", tex => { const l = varsDe(S.bq.detail), i = vaOuverte; if (!l[i]) return; if (tex) l[i].mc = tex; else delete l[i].mc; majEntree(S.bq.detail, { vars: l }); fermerIconesIng(); majBanque(); ouvrirVariete(i); });
+}
+function ouvrirIconeVar() {
+  const cle = S.bq.detail, i = vaOuverte; fermerIconesIng();   // enregistre d'abord la petite fenêtre
+  const e = banque().find(x => x.cle === cle), v = e && (e.vars || [])[i]; if (!v) return;
+  vaOuverte = i; nommerTextures();
+  const p = document.createElement("div"); p.id = "ic-pop"; p.className = "voile ic-pop";
+  p.innerHTML = `<div class="fiche" role="dialog" aria-label="Icône"><div class="fi-hd"><h2 class="titre-r" style="flex:1">${esc(ecrit(e, v))}</h2><button class="ib" data-act="ic-fermer" aria-label="Fermer">${icone("x")}</button></div>${htmlChoixTex("va-mc", v.mc, ingImg(e.nom, 24, e.icone, e.mc, e.menage))}</div>`;
+  document.body.appendChild(p);
+}
+
 /* ---------- Fusionner deux fiches (2.0.2) ----------
    de -> vers. variante = { n, a, t? } : le texte des recettes reste, la fiche devient une variante. null : un seul nom, recettes réécrites. */
 function fusionner(de, vers, variante) {
@@ -2511,7 +2673,7 @@ function fusionner(de, vers, variante) {
   const sauve = copie(S.banque), avant = [], m = menuEnCours(), ajouts = m && copie(m.ajouts || []), g = debutGeste();
   // Les variantes de la fiche absorbée suivent, avec leur écriture d'origine figée
   const vars = copie(b.vars || []), suivent = (a.vars || []).map(v => Object.assign({}, v, { e: ecrit(a, v) }));
-  if (variante) suivent.unshift(Object.assign({ a: 0 }, a.note ? { t: a.note } : {}, variante, { e: a.court }));
+  if (variante) suivent.unshift(Object.assign({ a: 0 }, a.note ? { t: a.note } : {}, a.mc ? { mc: a.mc } : {}, variante, { e: a.court }));
   suivent.forEach(v => { let n = v.n, k = 2; while (vars.some(x => norm(x.n) === norm(v.n))) v.n = n + " " + k++; vars.push(v); });
   vars.forEach(v => { if (v.e && cleBrute(ecrit({ nom: b.court }, { n: v.n })) === cleBrute(v.e)) delete v.e; });   // « poivron » + « rouge » suffit : elle suivra un renommage
   const annulerAst = variante ? () => {} : suivreIngAst(de, b.court);
@@ -2713,6 +2875,7 @@ function ouvrirIconesIng() {
   const e = banque().find(x => x.cle === S.bq.detail); if (!e) return;
   fermerIconesIng();
   // Style Minecraft : textures importées (champ « mc », indépendant de l'icône Foodix)
+  nommerTextures();
   const icones = brut(() => mcActif() ? htmlChoixTex("bq-mc", e.mc, ingImg(e.court, 24, e.icone, "", e.menage))
     : `<div class="bq-icones"><button type="button" class="bq-ic auto ${e.icone ? "" : "on"}" data-bq-icone="" aria-label="Automatique">${ingImg(e.court, 24)}<small>Auto</small></button>`
       + Object.keys(ICONES).map(k => `<button type="button" class="bq-ic ${e.icone === k ? "on" : ""}" data-bq-icone="${k}" aria-label="${ICONES[k]}">${ingImg(e.court, 24, k)}</button>`).join("") + `</div>`);
@@ -4655,7 +4818,8 @@ function ouvrirReglages() {
         { nom: "Rayons", ouvrir: () => { rayDepuis = true; ouvrirRayons(); } },
         { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: ouvrirLivres },
         { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter },
-        ...(aVerifier().length ? [{ nom: "À vérifier", valeur: () => aVerifier().length, ouvrir: () => ouvrirVerif() }] : [])
+        ...(aVerifier().length ? [{ nom: "À vérifier", valeur: () => aVerifier().length, ouvrir: () => ouvrirVerif() }] : []),
+        ...(listeIc().length ? [{ nom: "Icônes à vérifier", valeur: () => listeIc().length, ouvrir: ouvrirIcv }] : [])
       ] },
       { titre: "Courses", lignes: [{ nom: "Liste de courses", ouvrir: ouvrirReglCourses }] },
       { titre: "Astuces", lignes: [
@@ -4705,7 +4869,7 @@ function ouvrirIcones() {
 let texCtx = { attr: "", actuel: "", auto: "" }, texQ = "";
 function grilleTex() {
   const { attr, actuel, auto } = texCtx;
-  return `<button type="button" class="bq-ic auto ${actuel ? "" : "on"}" data-${attr}="" aria-label="Automatique">${auto}<small>Auto</small></button>`
+  return (auto ? `<button type="button" class="bq-ic auto ${actuel ? "" : "on"}" data-${attr}="" aria-label="Automatique">${auto}<small>Auto</small></button>` : "")
     + mcCherche(texQ).map(k => `<button type="button" class="bq-ic ${actuel === k ? "on" : ""}" data-${attr}="${esc(k)}" aria-label="${esc(k.replace(/[_-]/g, " "))}"><img class="px" src="${MC.tex[k]}" width="24" height="24" alt=""></button>`).join("");
 }
 function htmlChoixTex(attr, actuel, auto) {
@@ -4723,7 +4887,8 @@ async function importerTextures(fichiers) {
     for (const f of fichiers) {
       const v = await lire(f);
       if (/\.json$/i.test(f.name)) {
-        const p = JSON.parse(v), t = (p && p.textures) || {};
+        const p = JSON.parse(v); if (p && p.format === "foodix-icones") return importerPaquetIc(p);
+        const t = (p && p.textures) || {};
         Object.entries(t).forEach(([k, d]) => { if (typeof d === "string" && d.startsWith("data:image/png;base64,") && d.length < 20000) neuf[k] = d; });
       } else if (/\.png$/i.test(f.name) && v.length < 20000) neuf[f.name.replace(/\.png$/i, "").toLowerCase().replace(/[^a-z0-9_]/g, "_")] = v;
     }
@@ -4830,7 +4995,7 @@ async function classeurRecettes() {
   const lv = [];
   for (const e of tous.filter(x => x.vars)) {
     const _image = await pngDe(ingImg(e.nom, 32, e.icone, e.mc, e.menage));
-    e.vars.forEach(v => lv.push({ _image, ing: e.nom, n: v.n, e: v.e || "", a: v.a ? AVIS[v.a] : "", t: v.t || "" }));
+    for (const v of e.vars) lv.push({ _image: v.mc ? await pngDe(ingImg(e.nom, 32, e.icone, v.mc, e.menage)) : _image, ing: e.nom, n: v.n, e: v.e || "", a: v.a ? AVIS[v.a] : "", t: v.t || "" });
   }
   if (lv.length) ajouterFeuille(wb, "Variantes", [colImg, ...COLONNES_VARS.map(([k, h, w, c]) => ({ header: h, key: k, width: w, centre: !!c }))], lv, opt);
   // Onglet « Rayons » : dans l'ordre du magasin (relu à l'import)
@@ -4969,7 +5134,7 @@ function lireVarietes(wb, out) {
 // Fusionner : une variété du même nom est mise à jour, les autres restent
 function fusionVars(avant, lues) {
   const l = copie(avant || []);
-  lues.forEach(v => { const i = l.findIndex(x => norm(x.n) === norm(v.n)); if (i < 0) l.push(v); else l[i] = Object.assign({}, l[i].t ? { t: l[i].t } : {}, l[i].e ? { e: l[i].e } : {}, v); });
+  lues.forEach(v => { const i = l.findIndex(x => norm(x.n) === norm(v.n)); if (i < 0) l.push(v); else l[i] = Object.assign({}, l[i].t ? { t: l[i].t } : {}, l[i].e ? { e: l[i].e } : {}, l[i].mc ? { mc: l[i].mc } : {}, v); });
   return l;
 }
 // Onglet « Livres » : les titres que je n'ai pas encore. Aucun mode d'import n'en retire.
@@ -5183,8 +5348,11 @@ async function imagesVersTextures(bq) {
   for (const l of avecImg) {
     const s = await signature(l.img); delete l.img;
     if (!s) continue;
-    if (parSig.has(s.h)) { l.mc = parSig.get(s.h); continue; }
     const b = entreeDe(cleBrute(l.nom));
+    // Même image qu'aujourd'hui : rien à changer (sinon un réimport figeait les icônes automatiques comme des choix)
+    const vu = await signature(await pngDe(ingImg(l.nom, 32, l.icone || (b && b.icone), b && b.mc, l.menage ?? (b && b.menage))));
+    if (vu && vu.h === s.h) { if (b && b.mc) l.mc = b.mc; continue; }
+    if (parSig.has(s.h)) { l.mc = parSig.get(s.h); continue; }
     const auto = await signature(await pngDe(ingImg(l.nom, 32, l.icone || (b && b.icone), "", l.menage ?? (b && b.menage))));
     if (auto && auto.h === s.h) continue;  // dessin Foodix (export fait en style Foodix) : rien à figer
     l.mc = "xl_" + cleBanque(l.nom).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -5606,6 +5774,7 @@ document.addEventListener("click", e => {
   if (seg) { seg.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === seg)); vibrer("pas"); return; }
   const vAvis = t.closest && t.closest("[data-va-avis]");
   if (vAvis) return changerAvis(+vAvis.dataset.vaAvis);
+  if (clicIcv(t)) return;
   const va = t.closest && t.closest("[data-va]");
   if (va) return ouvrirVariete(+va.dataset.va);
   if ($("#menu-tri") && !t.closest("#menu-tri") && !t.closest("[data-act='trier']")) fermerTri();
@@ -5763,6 +5932,9 @@ document.addEventListener("click", e => {
     case "courses-plus": menuCourses(el); break;
     case "bq-retour": retourBanque(); break;
     case "bq-rec-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { rec: !e.rec }); majBanque(); } break; }
+    case "va-icone": ouvrirIconeVar(); break;
+    case "icv-ouvrir": ouvrirIcv(); break;
+    case "icv-fermer": fermerIcv(); break;
     case "bq-icones": ouvrirIconesIng(); break;
     case "ic-fermer": fermerIconesIng(); break;
     case "bq-prix": ouvrirPrix(); break;
@@ -5976,6 +6148,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "ajout-art") { e.preventDefault(); ajouterArticle(); return; }
   if (e.key === "Enter" && e.target.id === "q-bq") { e.preventDefault(); ajouterDepuisBanque(); return; }
   if (e.key === "Enter" && e.target.id === "cp-ing") { e.preventDefault(); cpIngredient(e.target.value); return; }
+  if (e.key === "Escape" && $("#icv-ecran") && !$("#ic-pop")) { fermerIcv(); return; }
   if (e.key === "Escape" && $("#cp-ecran")) { fermerCompleter(); return; }
   if (e.key === "Enter" && e.target.id === "bq-nom") { e.preventDefault(); e.target.blur(); return; }
   if ((e.key === "Enter" && ["pop-prix", "pop-nom"].includes(e.target.id)) || (e.key === "Escape" && $("#ic-pop"))) { e.preventDefault(); fermerIconesIng(); return; }
@@ -5999,7 +6172,7 @@ const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
 const magOuvert = () => !estPC() && S.onglet === "courses" && enMagasin();   // Retour ramène de En magasin à Préparer
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || ouvertPC() || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $("#icv-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || ouvertPC() || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -6032,6 +6205,7 @@ function fermerDessus() {
     return x ? x.click() : fermer();
   }
   if ($("#cp-ecran")) return fermerCompleter();
+  if ($("#icv-ecran")) return fermerIcv();
   if (S.bq.ouvert) return retourBanque();
   if (fermerDessusPC(false)) return;
   if (S.sect && (estPC() || S.onglet === "recettes")) return fermerSect();
@@ -6068,7 +6242,7 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
   let dejaRecharge = false;
   const occupe = () => {
     const a = document.activeElement;
-    return !!$("#modal").innerHTML || S.bq.ouvert || !!$(".ni-ecran") || !!$("#cp-ecran")
+    return !!$("#modal").innerHTML || S.bq.ouvert || !!$(".ni-ecran") || !!$("#cp-ecran") || !!$("#icv-ecran")
       || !!(a && !(a.id === "q" && !a.value) && (a.matches("input, textarea, select") || a.isContentEditable));
   };
   const recharger = () => {

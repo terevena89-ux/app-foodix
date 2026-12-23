@@ -1,5 +1,14 @@
 # Foodix — journal des nouveautés
 
+## 2.0.5 — 2026-12-23
+- Icônes : presque tous les ingrédients, produits ménagers et recettes ont une icône à eux. Elles arrivent par un fichier à importer dans Réglages › Icônes, qui ne touche qu'aux icônes.
+- « Icônes à vérifier » (Réglages › Recettes, ou bouton « Icônes » de la banque) : l'ancienne et la nouvelle côte à côte, par rayon ou par catégorie. Toucher une case pour garder l'ancienne ou en choisir une autre ; « Valider » accepte le reste du rayon, avec « Annuler ».
+- Les icônes que tu as choisies ou fabriquées toi-même restent : la nouvelle est seulement proposée (case jaune).
+- Variantes : une icône à elles, dans la petite fenêtre de la variante.
+- Une recette au nom inconnu prend une icône selon son genre de plat.
+- Import Excel : réimporter un export ne fige plus les icônes automatiques.
+- Choix d'icône : la recherche comprend aussi le nom de tes ingrédients et recettes.
+
 ## 2.0.4 — 2026-12-23
 - Banque : un ingrédient nouveau, ou dont le nom ou les variantes changent à cause d'une recette, d'un import ou de la liste de courses, passe sur fond jaune jusqu'à ce que tu le valides.
 - Sa fiche montre l'ancienne et la nouvelle valeur : « C'est bon » ou « Remettre ».

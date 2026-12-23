@@ -328,6 +328,18 @@ input.chip.autre { border-style: solid; color: var(--encre); outline: none; widt
 .rc.on .cb .ic { opacity: 1; }
 .rc:not(.on) .nm, .rc:not(.on) img { opacity: .5; }
 
+/* Icônes à vérifier (2.0.5) : avant -> après ; la case encadrée est celle affichée */
+.icv-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .icv-t .btn { height: 36px; font-size: 13px; }
+.icv-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 6px; }
+.icv { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 4px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); font: inherit; color: var(--encre); }
+.icv.main { border-color: var(--ambre); background: var(--ambre-doux); }
+.icv-d { display: flex; align-items: center; gap: 1px; } .icv-d > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; opacity: .55; } .icv-d > .ici { opacity: 1; background: var(--accent-doux); }
+.icv-d > .ic { width: 12px; height: 12px; color: var(--discret); }
+.icv .nm { max-width: 100%; font-size: 12.5px; font-weight: 600; line-height: 1.2; text-align: center; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.icv-2 { display: flex; gap: 8px; } .icv-2 button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); font: inherit; font-size: 13px; color: var(--encre); }
+.icv-st { margin: 6px 0 0; } .va-ic { align-self: flex-start; } #icv-haut .seg button { white-space: nowrap; } #icv-haut .seg button:disabled { opacity: .4; }
+body.pc #icv-ecran .bq-in { max-width: 1100px; }
+
 /* Petit panneau des listes déroulantes sur téléphone (module champs-mobile.js) :
    il reprend les couleurs de l'appli, et suit donc le thème clair / sombre. */
 .pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--carte); --pm-texte: var(--encre); --pm-discret: var(--discret); --pm-trait: var(--trait); --pm-accent: var(--accent); --pm-champ: var(--creux); --pm-appui: var(--accent-doux); --pm-police: var(--texte); --rc-fond: var(--carte); --rc-danger: var(--danger); }
