@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.0.0";
+const VERSION = "2.0.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -45,7 +45,8 @@ const COLONNES = [
   ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"], ["luxe", "Luxe", 7, "oui"],
   ["prix", "Prix", 7, "niv"], ["difficulte", "Difficulté", 11, "niv"], ["temps", "Temps", 9, "niv"], ["maitrise", "Maîtrise", 13, "niv"],
   ["portions", "Portions", 9, "nombre"], ["ingredients", "Ingrédients", 70, "liste"],
-  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["source", "Source", 24], ["page", "Page", 7, "page"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"]
+  ["suggeres", "Ingrédients suggérés", 12, "oui"], ["source", "Source", 24], ["page", "Page", 7, "page"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"],
+  ["averif", "À vérifier", 26, "verif"]
 ];
 
 // Mode démo (adresse qui finit par ?demo) : données gardées dans ce navigateur
@@ -2833,6 +2834,7 @@ function ouvrirFiche(id) {
     ${fam.length > 1 ? `<div class="menu3 var-menu" id="var-menu" hidden>${fam.map(x => `<button class="${x.id === r.id ? "on" : ""}" data-fiche="${esc(x.id)}" data-variante>${x.vege ? icone("leaf") : icone("branche")}${esc(x.variante || x.nom)}</button>`).join("")}</div>` : ""}
     ${r.categorie || etiq ? `<div class="fi-tags1">${r.categorie ? `<span class="fc">${esc(r.categorie)}</span>` : ""}${r.categorie && etiq ? `<span class="fsep"></span>` : ""}${etiq}</div>` : ""}
     ${s2 ? `<div class="fi-tags2">${s2}</div>` : ""}
+    ${btnVerif(r)}
     ${utilisee.length ? `<p class="infos">Base (sous-recette) : elle sert dans ${utilisee.map(u => `<b>${esc(u.nom)}</b>`).join(", ")}. Jamais proposée dans le menu.</p>` : ""}
     ${nivs}
     ${etapes ? `<div class="fi-ong seg" role="tablist"><button class="on" data-fi-ong="ing" role="tab">Ingrédients <i>pour ${r.portions || 2}</i></button><button data-fi-ong="et" role="tab">Étapes <i>${etapes}</i></button></div>` : ""}
@@ -3464,7 +3466,7 @@ function nouvelleVariante() {
   delete copie.id; delete copie.maj; delete copie.variante;
   copie.famille = r.famille || r.nom;
   copie.nom = copie.famille + " (variante)";
-  copie.varianteDe = r.id;
+  copie.varianteDe = r.id; delete copie.averif;
   ouvrirFormulaire(copie, "Nouvelle variante");
   ouvrirVariante();
   $("#f-variante").focus();
@@ -3473,7 +3475,7 @@ function dupliquer() {
   const r = S.recettes.find(x => x.id === $("#modal").dataset.recette);
   if (!r) return;
   const copie = JSON.parse(JSON.stringify(r));
-  delete copie.id; delete copie.maj;
+  delete copie.id; delete copie.maj; delete copie.averif;
   copie.nom = r.nom + " (copie)";
   ouvrirFormulaire(copie, "Nouvelle recette");
 }
@@ -4244,7 +4246,8 @@ function ouvrirReglages() {
       { titre: "Recettes", lignes: [
         { nom: "Ordre des catégories", ouvrir: ouvrirOrdreCats },
         { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: ouvrirLivres },
-        { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter }
+        { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter },
+        ...(aVerifier().length ? [{ nom: "À vérifier", valeur: () => aVerifier().length, ouvrir: () => ouvrirVerif() }] : [])
       ] },
       { titre: "Courses", lignes: [{ nom: "Liste de courses", ouvrir: ouvrirReglCourses }] },
       { titre: "Astuces", lignes: [
@@ -4338,13 +4341,14 @@ function versCase(type, k, v) {
   if (type === "liste") return (v || []).join("; ");
   if (type === "etapes") return etapesVersCase(v);
   if (type === "page") return /^\d+$/.test(v || "") ? +v : v || "";
+  if (type === "verif") return Object.keys(v || {}).map(nomChamp).join("; ");
   return v ?? "";
 }
 // Colonnes des onglets « Ingrédients » et « Produits ménagers » (Type : seulement relu dans les anciens fichiers « Banque d'ingrédients »)
 const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Rayon", 24], ["rec", "Récurrent", 10, "c"], ["placard", "Placard", 10, "c"], ["icone", "Icône", 12], ["prix", "Prix repère", 13, "c"], ["note", "Note", 40], ["nb", "Nb", 6, "c"], ["recettes", "Recettes", 80]];
 const COLONNES_VARS = [["ing", "Ingrédient", 24], ["n", "Marque ou variété", 26], ["a", "Avis", 10, "c"], ["t", "Note", 70]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
-const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, luxe: 6, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, id: 28 };
+const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, luxe: 6, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, averif: 26, id: 28 };
 const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "luxe", "prix", "portions", "suggeres", "page"]);
 const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
@@ -4465,6 +4469,7 @@ function depuisCase(type, k, v) {
   if (type === "nombre") return +s > 0 ? +s : undefined;
   if (type === "liste") return s.split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
   if (type === "etapes") return etapesDepuisCase(s);
+  if (type === "verif") return s.split(/[;\n]+/).map(x => COLONNES.find(c => norm(c[1]) === norm(x.trim()))).filter(c => c && !["id", "averif"].includes(c[0])).map(c => c[0]);
   return s;
 }
 
@@ -4641,14 +4646,14 @@ function fusion(lignes, simuler, mode = "fusion") {
   const TYPES = Object.fromEntries(COLONNES.map(c => [c[0], c[3]]));
   let ajout = 0, maj = 0;
   lignes.forEach(ligne => {
-    const o = Object.assign({}, ligne), vides = o.__vides || [];
-    delete o.__vides;
+    const o = Object.assign({}, ligne), vides = o.__vides || [], verif = o.averif || [];
+    delete o.__vides; delete o.averif;
     let i = o.id && parId[o.id] !== undefined ? parId[o.id] : parNomN[norm(o.nom)];
     if ("suggeres" in o) { o.ingredientsSource = o.suggeres ? "suggestion" : "app"; delete o.suggeres; }
     if (i !== undefined) {
       vues.add(i);
       if (mode === "ajout") return;
-      const avant = JSON.stringify(data[i]);
+      const avant = JSON.stringify(data[i]), old = Object.assign({}, data[i]);
       Object.keys(o).forEach(k => { if (k !== "id") data[i][k] = o[k]; });
       if (mode === "remplacer") vides.forEach(k => {
         if (k === "id" || k === "nom" || TYPES[k] === "nombre") return;  // une recette garde toujours ses portions
@@ -4657,12 +4662,22 @@ function fusion(lignes, simuler, mode = "fusion") {
         else if (TYPES[k] === "liste") data[i][k] = [];
         else delete data[i][k];
       });
+      // « À vérifier » : une case vide citée là est voulue (effacée). Marquée seulement si la valeur change vraiment
+      // (réimporter le même fichier ne remet pas les repères). averif = { champ: valeur d'avant ("" = vide) }
+      verif.forEach(k => {
+        const oui = TYPES[k] === "oui", vide = v => v === undefined || v === "" || (oui && !v);
+        if (vides.includes(k) && k !== "nom" && !oui && TYPES[k] !== "liste") delete data[i][k];
+        if (vide(old[k]) ? vide(data[i][k]) : stable(old[k]) === stable(data[i][k])) return;
+        data[i].averif = Object.assign({ [k]: old[k] ?? (oui ? false : "") }, data[i].averif);
+      });
+      if (norm(old.nom) !== norm(data[i].nom)) relier(data, old.nom, data[i].nom).forEach(r => touchees.add(data.indexOf(r)));
       if (JSON.stringify(data[i]) === avant) return;  // rien n'a changé
       maj++;
     } else {
       let id = o.id ? idDe(o.id) : idDe(o.nom);
       while (parId[id] !== undefined) id += "-2";
       const r = Object.assign({ vege: false, favori: false, prep: false, date: false, portions: 2, ingredients: [], ingredientsSource: "app" }, o, { id });
+      if (verif.length) r.averif = Object.fromEntries(verif.map(k => [k, TYPES[k] === "oui" ? false : ""]));
       data.push(r); i = data.length - 1;
       parId[id] = parNomN[norm(r.nom)] = i;
       vues.add(i);
@@ -4742,6 +4757,8 @@ async function importerFichier(fichier) {
     const lignes = lireRecettes(wb), bq = lireBanque(wb), lv = lireLivres(wb), ts = lireTests(wb), as = lireAstuces(wb);
     if (!lignes.length && !bq.length && !ts.length && !as.length) { box.innerHTML = `<div class="infos">Aucune recette trouvée (il faut une colonne « Nom »).</div>`; return; }
     await imagesVersTextures(bq);
+    // Fichier partiel (sans colonne Catégorie) : « Tout remplacer » viderait des cases et supprimerait des recettes
+    const partiel = lignes.length && !lignes.some(l => "categorie" in l || l.__vides.includes("categorie"));
     const res = {};
     ["ajout", "fusion", "remplacer"].forEach(m => { res[m] = { r: fusionRecettesSi(lignes, true, m), b: fusionBanqueSi(bq, true, m) }; });
     importEnAttente = { lignes, bq, lv, ts, as, res };
@@ -4758,7 +4775,7 @@ async function importerFichier(fichier) {
       return t.join(" · ") || "Rien ne change";
     };
     const bouton = (m, titre, cls = "") => `<button class="btn imp-mode ${cls}" data-act="confirmer-import" data-mode="${m}"><b>${titre}</b><small>${detail(m)}</small></button>`;
-    box.innerHTML = `<div class="imp-modes">${bouton("ajout", "Ajouter le nouveau", "pri")}${bouton("fusion", "Fusionner")}${bouton("remplacer", "Tout remplacer", "danger-btn")}</div>`;
+    box.innerHTML = `<div class="imp-modes">${bouton("ajout", "Ajouter le nouveau", "pri")}${bouton("fusion", "Fusionner")}${partiel ? "" : bouton("remplacer", "Tout remplacer", "danger-btn")}</div>`;
   } catch (e) {
     box.innerHTML = `<div class="infos">Impossible de lire ce fichier. Est-ce bien un export Excel de Foodix ?</div>`;
   }
@@ -4855,11 +4872,61 @@ const recetteCp = () => S.cp && S.cp.etape === "cartes" ? recette(S.cp.ids[S.cp.
 
 function ouvrirCompleter() {
   fermer();
-  S.cp = Object.assign({ champs: new Set(["cat", "ing", "niv", "opt"]) }, S.cp, { etape: "choix", ids: [], i: 0 });
+  S.cp = Object.assign({ champs: new Set(["cat", "ing", "niv", "opt"]) }, S.cp, { etape: "choix", ids: [], i: 0, verif: false });
+  ecranCp("Compléter mes recettes");
+}
+// « À vérifier » (2.0.1) : mêmes cartes, mais avec ce qu'un import Excel a changé (r.averif). « Tout est bon » retire le repère.
+const aVerifier = () => S.recettes.filter(r => r.averif);
+const clesVerif = r => COLONNES.map(c => c[0]).filter(k => r.averif && k in r.averif);
+const nomChamp = k => (COLONNES.find(c => c[0] === k) || [k, k])[1];
+const btnVerif = r => r.averif ? `<button type="button" class="fi-verif" data-act="verifier">${icone("search")}<b>À vérifier</b><span>${clesVerif(r).map(nomChamp).join(", ")}</span></button>` : "";
+function ouvrirVerif(id) {
+  fermer();
+  const ids = aVerifier().sort(parNom).map(r => r.id);
+  if (!ids.length) return;
+  S.cp = Object.assign({ champs: new Set(["cat", "ing", "niv", "opt"]) }, S.cp, { etape: "cartes", ids, i: Math.max(0, ids.indexOf(id)), verif: true });
+  ecranCp("À vérifier");
+}
+// Recette renommée : les liens [Ancien nom] des autres recettes suivent. Rend les recettes changées.
+function relier(liste, de, vers) {
+  return liste.filter(r => {
+    if (!(r.ingredients || []).some(t => norm(nomCrochets(t) || "") === norm(de))) return false;
+    r.ingredients = r.ingredients.map(t => norm(nomCrochets(t) || "") === norm(de) ? t.replace(/\[[^\]]*\]/, () => "[" + vers + "]") : t);
+    return true;
+  });
+}
+function finVerif(r, k) {
+  const v = Object.assign({}, r.averif); delete v[k];
+  if (Object.keys(v).length) r.averif = v; else delete r.averif;
+}
+function remettreVerif(k) {
+  const r = recetteCp(); if (!r || !r.averif || !(k in r.averif)) return;
+  const v = r.averif[k], nom = r.nom;
+  majRecetteCp(x => { if (v === "") delete x[k]; else x[k] = v; finVerif(x, k); });
+  if (k === "nom") { const l = relier(S.recettes, nom, v); if (l.length) ecrireRecettes(l); }
+}
+function htmlCarteVerif(r) {
+  const cles = clesVerif(r), TYPE = Object.fromEntries(COLONNES.map(c => [c[0], c[3]]));
+  const txt = (k, v) => v === "" || v === undefined ? "" : String(versCase(TYPE[k], k, v));
+  const val = k => {
+    if (TYPE[k] === "oui") return `<span class="seg">${[[true, "Oui"], [false, "Non"]].map(([v, t]) => `<button class="${!!r[k] === v ? "on" : ""}" data-vf-oui="${k}" data-v="${v ? 1 : ""}">${t}</button>`).join("")}</span>`;
+    if (NIVEAUX[k]) return `<span class="seg">${NIVEAUX[k].map((l, i) => `<button class="${r[k] === i + 1 ? "on" : ""}" data-cp-niv="${k}" data-v="${i + 1}">${l}</button>`).join("")}</span>`;
+    if (NOMS_TAG[k]) return ld("vf-" + k, { lib: NOMS_TAG[k], teinte: TEINTES[k], vide: "—", val: () => r[k] || "", nouveau: NOUV_TAG[k] || null,
+      items: () => { const l = k === "saison" ? SAISONS.slice() : valeursDe(k); if (r[k] && !l.includes(r[k])) l.push(r[k]); return l.map(v => ({ v })); },
+      choisir: v => majRecetteCp(x => { if (v) x[k] = v; else delete x[k]; }) });
+    return `<b class="vf-v">${esc(txt(k, r[k])) || "vide"}</b>`;
+  };
+  return `<div class="cp-hd">${dishImg(r, 52)}<div><h3>${esc(r.nom)}</h3><div class="sub">${esc(r.categorie || "Sans catégorie")}</div></div></div>
+    ${cles.length ? cles.map(k => { const a = txt(k, r.averif[k]);
+      return `<section class="vf"><div class="vf-t"><span class="lbl">${nomChamp(k)}</span>${a ? `<s>${esc(a)}</s>` : `<i>ajouté</i>`}<button class="vf-r" data-vf-non="${k}">${a ? "Remettre" : "Retirer"}</button></div>${val(k)}</section>`; }).join("")
+      : `<div class="cp-t ok">${icone("check")}Vérifiée</div>`}
+    ${ingsSeuls(r).length ? `<p class="vf-ing">${ingsSeuls(r).map(esc).join(" · ")}</p>` : ""}`;
+}
+function ecranCp(titre) {
   const ec = document.createElement("div");
   ec.id = "cp-ecran"; ec.className = "bq-ecran cp-ecran";
   ec.innerHTML = `<div class="bq-in">
-    <div class="bq-hd"><button class="ib" data-act="cp-fermer" aria-label="Fermer">${icone("left")}</button><h2>Compléter mes recettes</h2><span class="spacer"></span><span class="sub num" id="cp-n"></span></div>
+    <div class="bq-hd"><button class="ib" data-act="cp-fermer" aria-label="Fermer">${icone("left")}</button><h2>${titre}</h2><span class="spacer"></span><span class="sub num" id="cp-n"></span></div>
     <div class="cp-corps" id="cp-corps"></div></div>`;
   document.body.appendChild(ec);
   majCp();
@@ -4885,6 +4952,13 @@ function majCp(force = true) {
       <p class="sub cp-aide">Glisse la carte à gauche pour passer à la suivante, à droite pour revenir.</p></div>`;
     return;
   }
+  if (S.cp.etape === "fin" && S.cp.verif) {
+    const n = aVerifier().length;
+    corps.innerHTML = `<div class="cp-fin"><div class="cp-bravo">${icone("check")}</div><h3>${n ? "C'est tout pour cette fois" : "Tout est vérifié !"}</h3>
+      ${n ? `<p class="sub">Encore ${n} recette${n > 1 ? "s" : ""} à vérifier.</p>` : ""}
+      <div class="pied2"><button class="btn" data-act="cp-retour">${icone("left")}Revenir</button><button class="btn pri" data-act="cp-fermer">Terminer</button></div></div>`;
+    return;
+  }
   if (S.cp.etape === "fin") {
     const finies = S.cp.ids.filter(id => { const r = recette(id); return r && !manquesCp(r).length; }).length;
     corps.innerHTML = `<div class="cp-fin"><div class="cp-bravo">${icone("check")}</div><h3>${finies ? "Bravo !" : "C'est tout pour cette fois"}</h3>
@@ -4897,9 +4971,9 @@ function majCp(force = true) {
   const haut = corps.querySelector(".cp-carte") ? corps.querySelector(".cp-carte").scrollTop : 0;
   const memeCarte = corps.dataset.id === r.id;
   corps.dataset.id = r.id;
-  corps.innerHTML = `<div class="cp-pile"><div class="cp-dessous"></div><div class="cp-carte" id="cp-carte">${htmlCarteCp(r)}</div></div>
-    <div class="cp-nav"><button class="btn" data-act="cp-prec" ${S.cp.i ? "" : "disabled"}>${icone("left")}Précédente</button>
-      <button class="btn pri" data-act="cp-suiv">${S.cp.i < S.cp.ids.length - 1 ? "Suivante" : "Terminer"}${icone("right")}</button></div>`;
+  corps.innerHTML = `<div class="cp-pile"><div class="cp-dessous"></div><div class="cp-carte" id="cp-carte">${S.cp.verif ? htmlCarteVerif(r) : htmlCarteCp(r)}</div></div>
+    <div class="cp-nav">${S.cp.verif ? `<button class="btn vf-p" data-act="cp-prec" aria-label="Précédente" ${S.cp.i ? "" : "disabled"}>${icone("left")}</button><button class="btn" data-act="cp-suiv">${r.averif ? "Plus tard" : "Suivante"}</button>${r.averif ? `<button class="btn pri" data-act="vf-ok">${icone("check")}Tout est bon</button>` : ""}</div>` : `<button class="btn" data-act="cp-prec" ${S.cp.i ? "" : "disabled"}>${icone("left")}Précédente</button>
+      <button class="btn pri" data-act="cp-suiv">${S.cp.i < S.cp.ids.length - 1 ? "Suivante" : "Terminer"}${icone("right")}</button></div>`}`;
   if (memeCarte) $("#cp-carte").scrollTop = haut;
 }
 
@@ -5014,6 +5088,10 @@ function clicCompleter(t) {
   if (niv) { const k = niv.dataset.cpNiv, v = +niv.dataset.v; majRecetteCp(r => { if (r[k] === v) delete r[k]; else r[k] = v; }); return true; }
   const cas = t.closest("[data-cp-case]");
   if (cas) { const k = cas.dataset.cpCase; majRecetteCp(r => { r[k] = !r[k]; }); return true; }
+  const vo = t.closest("[data-vf-oui]");
+  if (vo) { majRecetteCp(r => { r[vo.dataset.vfOui] = !!vo.dataset.v; }); return true; }
+  const vn = t.closest("[data-vf-non]");
+  if (vn) { remettreVerif(vn.dataset.vfNon); return true; }
   const x = t.closest("[data-cp-ing-x]");
   if (x) { const i = +x.dataset.cpIngX; majRecetteCp(r => { r.ingredients = r.ingredients.filter((_, j) => j !== i); r.ingredientsSource = "app"; }); return true; }
   const sg = t.closest("[data-cp-sugg]");
@@ -5024,6 +5102,7 @@ function clicCompleter(t) {
       S.cp.ids = S.recettes.filter(r => manquesCp(r).length).sort(parNom).map(r => r.id);
       S.cp.i = 0; S.cp.etape = S.cp.ids.length ? "cartes" : "choix"; vibrer("carte"); majCp(); return true;
     case "cp-suiv": allerCp(1); return true;
+    case "vf-ok": { const r = recetteCp(); if (r) { delete r.averif; ecrireRecette(r); } allerCp(1); return true; }
     case "cp-prec": allerCp(-1); return true;
     case "cp-retour": S.cp.etape = "cartes"; S.cp.i = S.cp.ids.length - 1; majCp(); return true;
     case "cp-ing-ok": majRecetteCp(r => { r.ingredientsSource = "app"; }); return true;
@@ -5251,6 +5330,7 @@ document.addEventListener("click", e => {
     case "rec-icone": { const id = $("#modal").dataset.recette, r = S.recettes.find(x => x.id === id); if (r) atelierPour("r:" + id, r.nom, r, () => ouvrirFiche(id)); break; }
     case "ing-atelier": { const e = banque().find(x => x.cle === S.bq.detail); fermerIconesIng(); if (e) atelierPour("i:" + e.cle, e.court || e.nom, null, majBanque); break; }
     case "dupliquer": dupliquer(); break;
+    case "verifier": ouvrirVerif($("#modal").dataset.recette); break;
     case "variante": nouvelleVariante(); break;
     case "assembler": ouvrirAssembler($("#modal").dataset.recette); break;
     case "asm-menu": assemblerAuMenu(); break;
@@ -5530,7 +5610,7 @@ if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lireAstuces, fus
 export { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette, courantes, testDe, titreTest, parNom, deSaison, estBase, estSection, ingsSeuls,
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
   render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, vierge, enregistrer,
-  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt };
+  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif };
 
 initPC(lireFormulaire);
 appliquerIcones();

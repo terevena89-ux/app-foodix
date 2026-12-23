@@ -6,7 +6,7 @@ import { norm, parseItem, dishImg } from "./pixel.js";
 import { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette, courantes, testDe, titreTest, parNom, deSaison, estBase, estSection, ingsSeuls,
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
   render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, vierge, enregistrer,
-  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt } from "./app.js";
+  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif } from "./app.js";
 
 const P = { page: "", tiroir: false, choix: new Set(), dernier: null, glisse: null, tcol: null, port: null, vu: false, suite: false };
 const VUES = ["cartes", "lignes", "table"];
@@ -322,7 +322,7 @@ export function fichePC(r, { fam, ings, communs, utilisee }) {
       <button class="ib" data-act="menu3" aria-label="Plus d'actions">${icone("more")}</button>
       <div class="menu3" id="menu3" hidden>${assemblable(r) ? `<button data-act="assembler">${icone("utensils")}Assembler</button>` : ""}<button data-act="dupliquer">${icone("copy")}Dupliquer</button><button data-act="rec-icone">${icone("grid")}Icône</button>
         ${estBase(r) ? "" : `<button data-act="variante">${icone("plus")}Nouvelle variante</button>`}<button class="danger" data-act="supprimer">${icone("trash")}Supprimer</button></div></div>
-    <div class="pc-corps">${tags ? `<div class="pc-et">${tags}</div>` : ""}
+    <div class="pc-corps">${tags ? `<div class="pc-et">${tags}</div>` : ""}${btnVerif(r)}
       ${utilisee.length ? `<p class="infos">Sert dans ${utilisee.map(u => `<b>${esc(u.nom)}</b>`).join(", ")}</p>` : ""}
       <div class="pc-2"><section><div class="pc-ti"><h3>Ingrédients</h3>${r.ingredientsSource === "suggestion" ? "<i>suggérés</i>" : ""}<i class="sp"></i><button class="ib" data-pc="port" data-v="-1" aria-label="Moins de portions">−</button><b title="Portions">${n}</b><button class="ib" data-pc="port" data-v="1" aria-label="Plus de portions">+</button></div>
         ${communs ? `<div class="legende"><i></i>propre à « ${esc(r.variante || r.nom)} »</div>` : ""}

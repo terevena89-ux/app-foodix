@@ -1,5 +1,10 @@
 # Foodix — journal des nouveautés
 
+## 2.0.1 — 2026-12-23
+- À vérifier : après l'import d'un Excel complété par Claude (colonne « À vérifier »), chaque recette touchée passe en carte avec l'ancienne et la nouvelle valeur. Tout est bon, Remettre, ou changer la valeur.
+- Un repère « À vérifier » reste sur la fiche tant que la recette n'est pas validée. Accès aussi par Réglages › Recettes.
+- Import : une recette renommée garde ses liens [Nom] dans les autres recettes.
+
 ## 2.0.0 — 2026-12-23
 - PC : version refaite presque de zéro, dans le même style que le téléphone (qui ne change pas).
 - Une grande barre pour chercher dans tout (recettes, luxe, à tester) ou ajouter. Y coller une recette entière la prépare toute seule.

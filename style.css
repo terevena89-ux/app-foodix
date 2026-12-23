@@ -1463,3 +1463,15 @@ body.rec-on > header { position: static; }
 .aj-lg > span:first-child { display: flex; align-items: center; gap: 8px; }
 .aj-lg > span:first-child .ic { width: 18px; height: 18px; color: var(--discret); }
 .aj-res .accepte.autre { color: var(--discret); border-color: var(--trait); background: none; }
+
+/* À vérifier (2.0.1) : cartes de l'écran Compléter + repère sur la fiche */
+.fi-verif { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; border: 0; border-radius: 10px; padding: 7px 10px; background: var(--fav-doux); color: var(--fav); font-family: inherit; font-size: 13px; line-height: 1.2; text-align: left; cursor: pointer; }
+.fi-verif .ic { width: 15px; height: 15px; flex: none; } .fi-verif b { flex: none; }
+.fi-verif span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.vf-t { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.vf-t .lbl { flex: none; } .vf-t s, .vf-t i { flex: 1; min-width: 0; color: var(--discret); font-size: 13px; overflow-wrap: anywhere; }
+.vf-r { flex: none; border: 0; background: none; color: var(--discret); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; padding: 6px 0 6px 8px; cursor: pointer; }
+.vf .seg:has([data-vf-oui]) { align-self: flex-start; } .vf .seg [data-vf-oui] { min-width: 72px; }
+.vf-v { font-size: 15px; color: var(--fav); overflow-wrap: anywhere; }
+.vf-ing { margin: 0; color: var(--discret); font-size: 13px; line-height: 1.4; }
+.cp-nav .vf-p { flex: 0 0 50px; padding: 0; }
