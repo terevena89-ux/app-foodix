@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.0.3";
+const VERSION = "2.0.4";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -65,7 +65,7 @@ const S = {
   prefs: Object.assign({}, PREFS_DEFAUT),
   toujours: [],                           // ancien réglage « Toujours dans la liste » : repris dans la banque au 1er lancement
   banque: [],                             // banque d'ingrédients : seulement ce qui est noté à la main (voir banque())
-  bq: { ouvert: false, onglet: "ing", rec: false, placard: false, detail: null, suppr: null, scroll: 0 },  // écran de la banque (voir 4 quater)
+  bq: { ouvert: false, onglet: "ing", rec: false, placard: false, verif: false, plus: [], detail: null, suppr: null, scroll: 0 },  // écran de la banque (voir 4 quater)
   tests: [], photos: {},                  // à tester (voir 6 ter) ; photos : id -> image
   astuces: [], astCat: "",                // astuces (voir 6 quater) et catégorie filtrée
   sect: null, qs: "",                     // sous-écran de Recettes (null, « luxe », « tester » ou « astuces ») et sa recherche
@@ -159,6 +159,22 @@ function sauverBanque() {
   const envoi = { banque: deleteField(), toujours: S.toujours };
   if (Object.keys(bqm).length) envoi.bqm = bqm;   // jamais bqm: {} : même en merge, une carte vide REMPLACE toute la banque (perdue le 2026-12-23)
   setDoc(refDonnees(), envoi, { merge: true }).catch(erreurEcriture);
+}
+
+// Ingrédients déjà vérifiés (2.0.4, voir « Changements à vérifier ») : document à part (donnees/suivi/banque),
+// { vus: { clé : { n nom, v variantes, r ids des recettes } } }. S.suivi = null tant qu'on ne sait pas : rien n'est surligné.
+const refSuivi = () => doc(db, "users", uid, NOM_APPLI, "donnees", "suivi", "banque");
+let recus = {};   // ce qui est arrivé du SERVEUR : le point de départ ne se prend jamais sur une copie locale périmée ou incomplète
+function demarrerSuivi() {
+  if (S.suivi || !recus.recettes || !recus.donnees || !recus.suivi) return;
+  S.suivi = Object.fromEntries(banque().map(e => [e.cle, ficheVue(e)]));   // 1er lancement : tout est considéré comme vérifié
+  if (MODE_DEMO) return sauverDemo();
+  setDoc(refSuivi(), { vus: S.suivi }).catch(erreurEcriture);
+}
+function sauverSuivi(chg) {   // chg = { clé: fiche | null (à enlever) }
+  if (!Object.keys(chg).length) return;   // jamais de carte vide (voir sauverBanque)
+  if (MODE_DEMO) return sauverDemo();
+  setDoc(refSuivi(), { vus: Object.fromEntries(Object.entries(chg).map(([k, v]) => [k, v || deleteField()])) }, { merge: true }).catch(erreurEcriture);
 }
 
 // Textures Minecraft : document à part (users/{uid}/app-foodix/donnees/textures/mc), lourd et rarement modifié,
@@ -280,7 +296,7 @@ function sauverAvantImport(c) {
 
 // Mode démo : tout est recopié dans le navigateur après chaque modification
 function sauverDemo() {
-  try { localStorage.setItem("fx-demo", JSON.stringify({ recettes: S.recettes, menus: S.menus, prefs: S.prefs, toujours: S.toujours, banque: S.banque, idees: S.idees, propo: S.propo, histo: S.histo })); } catch (e) { /* plein ou bloqué */ }
+  try { localStorage.setItem("fx-demo", JSON.stringify({ recettes: S.recettes, menus: S.menus, prefs: S.prefs, toujours: S.toujours, banque: S.banque, idees: S.idees, propo: S.propo, histo: S.histo, suivi: S.suivi })); } catch (e) { /* plein ou bloqué */ }
 }
 function demarrerDemo() {
   let d = {};
@@ -295,6 +311,8 @@ function demarrerDemo() {
   migrerToujours();
   migrerTags();
   S.idees = d.idees || "";
+  S.suivi = estObj(d.suivi) ? d.suivi : null;
+  recus = { recettes: true, donnees: true, suivi: true }; demarrerSuivi();
   try { MC.tex = JSON.parse(localStorage.getItem("fx-demo-tex")) || {}; } catch (e) { MC.tex = {}; }
   try { Object.assign(PERSO, JSON.parse(localStorage.getItem("fx-demo-icones")) || {}); } catch (e) { /* rien de gardé */ }
   try { S.avantImport = JSON.parse(localStorage.getItem("fx-demo-avant-import")); } catch (e) { S.avantImport = null; }
@@ -322,10 +340,12 @@ window.addEventListener("offline", () => majSynchro());
 
 // Écoute la base : chaque changement (venu de ce téléphone ou du PC) redessine l'écran
 function ecouter() {
+  S.suivi = null; recus = {};
   arrets.push(onSnapshot(collRecettes(), { includeMetadataChanges: true }, snap => {
     majSynchro(snap.metadata);
     const recu = snap.docs.map(d => d.data());
     if (JSON.stringify(recu) !== JSON.stringify(S.recettes)) { S.recettes = recu; if (!snap.metadata.fromCache) migrerTags(); rerendre(); }   // migrations : jamais sur une copie locale, elle peut être périmée
+    if (!snap.metadata.fromCache) { recus.recettes = true; demarrerSuivi(); }
     if (!S.pret) { S.pret = true; render(); }
   }, err => { console.error(err); if (!S.pret) ecranSansAcces(err); else toast("Accès refusé aux données"); }));
   arrets.push(onSnapshot(collMenus(), snap => {
@@ -348,6 +368,13 @@ function ecouter() {
     }
     // Passage du tableau « banque » à la carte « bqm » (1.2.0), une fois, sur une copie venue du serveur
     if (!estObj(d.bqm) && Array.isArray(d.banque) && !snap.metadata.fromCache) sauverBanque();
+    if (!snap.metadata.fromCache) { recus.donnees = true; demarrerSuivi(); }
+  }, err => console.error(err)));
+  arrets.push(onSnapshot(refSuivi(), { includeMetadataChanges: true }, snap => {
+    if (snap.exists()) {
+      const recu = snap.data().vus || {};
+      if (!S.suivi || stable(recu) !== stable(S.suivi)) { S.suivi = recu; rerendre(); }
+    } else if (!snap.metadata.fromCache) { recus.suivi = true; demarrerSuivi(); }
   }, err => console.error(err)));
   // Images reçues : seulement des images en data: (jamais une adresse ou du code glissé dans un src)
   const estImage = v => typeof v === "string" && v.startsWith("data:image/");
@@ -561,7 +588,7 @@ function render() {
   document.body.classList.toggle("rec-on", !estPC() && S.onglet === "recettes" && !S.sect);
   document.body.classList.toggle("crs-on", crs); document.body.classList.toggle("crs-mag", crs && enMagasin());
   if (S.bulle && !crs && !estPC()) fermerBulle();
-  if (estPC()) return renderPC();
+  if (estPC()) { majPoint(); return renderPC(); }
   const m = menuEnCours();
   const titres = {
     menu: ["Menu", ""],
@@ -577,7 +604,7 @@ function render() {
   if (S.onglet === "recettes") renderRecettes();
   else if (S.onglet === "menu") renderMenu();
   else renderCourses();
-  majBoutonAjout();
+  majBoutonAjout(); majPoint();
 }
 
 // La pastille claire sous l'onglet choisi glisse d'un onglet à l'autre
@@ -2112,7 +2139,7 @@ function ajouterBanque(texte, menage = false, rayon = "") {
   return banque().find(e => e.cle === cle);
 }
 // Change des réglages d'une entrée (rec, rayon, icone, placard). Elle est créée dans S.banque si elle ne venait que des recettes.
-function majEntree(cle, chg) { poserEntree(cle, chg); sauverBanque(); }
+function majEntree(cle, chg) { const g = debutGeste(); poserEntree(cle, chg); sauverBanque(); g.fin(); }
 function poserEntree(cle, chg) {
   const e = banque().find(x => x.cle === cle); if (!e) return;
   let b = entreeDe(cle);
@@ -2159,7 +2186,7 @@ function renommerIngredient(cle, saisie) {
   const it = parseItem(nom), court = it && it.name ? it.name : nom, nvCle = cleBrute(nom);
   if (nvCle !== cle && liens().has(nvCle)) { toast("« " + court + " » est déjà une variante"); return majBanque(); }
   if (nvCle !== cle && banque().some(x => x.cle === nvCle)) { majBanque(); return ouvrirFusion(nvCle); }   // ce nom existe : on propose de fusionner
-  const sauve = JSON.parse(JSON.stringify(S.banque)), avant = [], L = liens();
+  const sauve = JSON.parse(JSON.stringify(S.banque)), avant = [], L = liens(), g = debutGeste();
   S.recettes.forEach(r => {
     const ings = (r.ingredients || []).map(t => reecrire(t, k => {
       const l = L.get(k);
@@ -2171,30 +2198,30 @@ function renommerIngredient(cle, saisie) {
   let b = entreeDe(cle);
   if (b) { b.nom = nom; b.cle = nvCle; }
   else if (rayonAuto(court, e.menage) !== e.rayon) { S.banque.push({ nom, cle: nvCle, menage: e.menage, rec: false, rayon: vraiRayon(e.rayon, e.menage) }); }  // on garde le rayon d'avant
-  sauverBanque();
+  sauverBanque(); g.fin();
   S.bq.detail = nvCle; majBanque();
   toast(avant.length ? `Renommé dans ${avant.length} recette${avant.length > 1 ? "s" : ""}` : "Renommé", () => {
     avant.forEach(a => { a.r.ingredients = a.ings; if (a.src) a.r.ingredientsSource = a.src; else delete a.r.ingredientsSource; ecrireRecette(a.r); });
     annulerAst();
-    S.banque = sauve; sauverBanque(); S.bq.detail = cle; majBanque();
+    S.banque = sauve; sauverBanque(); g.annuler(); S.bq.detail = cle; majBanque();
   });
 }
 // Supprimer : retire l'ingrédient de la banque et de toutes les recettes qui l'utilisent (avec « Annuler »)
 function supprimerIngredient(cle) {
   const e = banque().find(x => x.cle === cle); if (!e) return;
-  const sauve = JSON.parse(JSON.stringify(S.banque)), avant = [];
+  const sauve = JSON.parse(JSON.stringify(S.banque)), avant = [], g = debutGeste();
   S.recettes.forEach(r => {
     const ings = (r.ingredients || []).filter(t => { const i = parseItem(t); return !(i && resoudre(i.key) === cle); });
     if (ings.length !== (r.ingredients || []).length) { avant.push({ r, ings: r.ingredients, src: r.ingredientsSource }); r.ingredients = ings; r.ingredientsSource = "app"; ecrireRecette(r); }
   });
   S.banque = S.banque.filter(x => cleStockee(x) !== cle);
-  sauverBanque();
+  sauverBanque(); g.fin();
   const annulerAst = suivreIngAst(cle, "");
   fermer();
   toast("« " + e.court + " » supprimé", () => {
     avant.forEach(a => { a.r.ingredients = a.ings; if (a.src) a.r.ingredientsSource = a.src; else delete a.r.ingredientsSource; ecrireRecette(a.r); });
     annulerAst();
-    S.banque = sauve; sauverBanque(); majBanque();
+    S.banque = sauve; sauverBanque(); g.annuler(); majBanque();
   });
 }
 
@@ -2205,7 +2232,7 @@ function supprimerIngredient(cle) {
 function ouvrirBanque(choisir = false) {
   fermer();
   fermerBanque();
-  S.bq.detail = null; S.bq.suppr = null; S.bq.ouvert = true; S.bq.choisir = choisir; S.bq.sel = null;
+  S.bq.detail = null; S.bq.suppr = null; S.bq.ouvert = true; S.bq.choisir = choisir; S.bq.sel = null; S.bq.verif = false;
   const ec = document.createElement("div");
   ec.id = "bq-ecran"; ec.className = "bq-ecran";
   ec.innerHTML = `<div class="bq-in">
@@ -2228,12 +2255,16 @@ function fermerBanque() {
 // Fiche d'un article qu'on vient d'ajouter. seule = ouverte depuis les Courses : Retour referme tout.
 function ouvrirFicheBanque(cle) {
   S.bq.suppr = null; S.bq.detail = cle; S.bq.fvar = "";
+  const e = banque().find(x => x.cle === cle), d = e && ecartsDe(e);
+  S.bq.plus = d && d.rec || [];   // repère « recette de plus » : ouvrir la fiche suffit à l'enlever
+  if (d && d.rec) { noterVus({ [cle]: Object.assign({}, S.suivi[cle], { r: ficheVue(e).r }) }); return majBanque(); }
   majFicheIng();
 }
 function retourBanque() { if (S.bq.sel) { S.bq.sel = null; return majBanque(); } fermerBanque(); render(); }
 
 // Redessine la liste de la banque (si elle est ouverte) et la fiche ouverte par-dessus
 function majBanque() {
+  majPoint();
   const ec = $("#bq-ecran");
   if (ec) {
     const corps = $("#bq-corps"), haut = corps.scrollTop;
@@ -2246,24 +2277,32 @@ function majBanque() {
   if (S.bq.detail) majFicheIng();
 }
 
+function filtreBanque(tous) {
+  const men = S.bq.onglet === "menage", q = norm(($("#q-bq") || {}).value || "");
+  return tous.filter(e => e.menage === men && (!q || correspond(e, q)) && (!S.bq.rec || e.rec) && (!S.bq.placard || e.placard) && (!S.bq.verif || ecartsDe(e)));
+}
 function htmlListeBanque(tous) {
   const men = S.bq.onglet === "menage", q = norm(($("#q-bq") || {}).value || "");
+  const av = S.bq.choisir ? [] : tous.filter(ecartsDe), ici = av.some(e => e.menage === men), pt = m => av.some(e => e.menage === m) ? " pt" : "";
+  if (!ici) S.bq.verif = false;
+  const cl = e => { const d = S.bq.choisir ? null : ecartsDe(e); return !d ? "" : d.fort ? " ec-fort" : " ec-rec"; };
   $("#bq-onglets").innerHTML = `<div class="seg bq-seg">
-      <button class="${men ? "" : "on"}" data-act="bq-onglet" data-v="ing">Ingrédients</button>
-      <button class="${men ? "on" : ""}" data-act="bq-onglet" data-v="menage">Produits ménagers</button></div>
-    <div class="defile" style="margin:0;padding:0"><button class="chip ${S.bq.rec ? "on" : ""}" data-act="bq-rec">${icone("refresh")}Récurrents</button><button class="chip ${S.bq.placard ? "on" : ""}" data-act="bq-placard">${icone("box")}Placard</button>${S.bq.choisir ? "" : `<button class="chip ${S.bq.sel ? "on" : ""}" data-act="bqs-choisir">${icone("check")}Choisir</button>`}</div>`;
-  const liste = tous.filter(e => e.menage === men && (!q || correspond(e, q)) && (!S.bq.rec || e.rec) && (!S.bq.placard || e.placard));
+      <button class="${men ? "" : "on"}${pt(false)}" data-act="bq-onglet" data-v="ing">Ingrédients</button>
+      <button class="${men ? "on" : ""}${pt(true)}" data-act="bq-onglet" data-v="menage">Produits ménagers</button></div>
+    <div class="defile" style="margin:0;padding:0">${ici ? `<button class="chip ${S.bq.verif ? "on" : ""}" data-act="bq-verif">${icone("search")}À vérifier</button>` : ""}<button class="chip ${S.bq.rec ? "on" : ""}" data-act="bq-rec">${icone("refresh")}Récurrents</button><button class="chip ${S.bq.placard ? "on" : ""}" data-act="bq-placard">${icone("box")}Placard</button>${S.bq.choisir ? "" : `<button class="chip ${S.bq.sel ? "on" : ""}" data-act="bqs-choisir">${icone("check")}Choisir</button>`}</div>`;
+  const liste = filtreBanque(tous);
   const m = menuEnCours(), dansListe = new Set(((m && m.ajouts) || []).map(cleBanque));
   let html = "";
   if (S.bq.choisir && dansListe.size && !q) html += `<div class="infos" style="margin-top:6px">${dansListe.size} article${dansListe.size > 1 ? "s" : ""} ajouté${dansListe.size > 1 ? "s" : ""} à la main dans la liste</div>`;
+  if (S.bq.verif && !S.bq.sel && liste.length) html += `<button class="btn ec-tout" data-act="ec-tout">${icone("check")}Tout valider</button>`;
   rayonsDe(men).forEach(r => {
     const l = liste.filter(e => e.rayon === r); if (!l.length) return;
     // sous-catégories : d'abord ce qui n'en a pas, puis chacune sous son petit titre
     const groupes = [{ id: "", nom: "" }, ...sousDe(r)].map(s => [s.nom, l.filter(e => e.sous === s.id)]).filter(g => g[1].length);
     html += `<div class="rayon"><h3>${esc(libelleRayon(r))}</h3>${groupes.map(([t, l]) => `${t ? `<h4 class="bq-sous">${esc(t)}</h4>` : ""}<div class="bq-grid">${l.map(e => S.bq.sel
-      ? `<button class="bq-t pick ${S.bq.sel.has(e.cle) ? "on" : ""}" data-bq-sel="${esc(e.cle)}" aria-pressed="${S.bq.sel.has(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span><span class="cb">${icone("check")}</span></button>` : S.bq.choisir
+      ? `<button class="bq-t pick ${S.bq.sel.has(e.cle) ? "on" : ""}${cl(e)}" data-bq-sel="${esc(e.cle)}" aria-pressed="${S.bq.sel.has(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span><span class="cb">${icone("check")}</span></button>` : S.bq.choisir
       ? `<button class="bq-t pick ${dansListe.has(e.cle) ? "on" : ""}" data-bq-pick="${esc(e.cle)}" aria-pressed="${dansListe.has(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="nm">${esc(e.nom)}</span><span class="cb">${icone("check")}</span></button>`
-      : `<button class="bq-t" data-bq-ouvrir="${esc(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="bq-nm"><span class="nm">${esc(e.nom)}</span>${e.prix ? `<small class="num">${esc(prixTexte(e.prix))}</small>` : ""}</span>${e.note || e.vars ? icone("note", "rec") : ""}${dansListe.has(e.cle) ? icone("cart", "rec") : ""}${e.placard ? icone("box", "rec") : ""}${e.rec ? icone("refresh", "rec") : ""}</button>`).join("")}</div>`).join("")}</div>`;
+      : `<button class="bq-t${cl(e)}" data-bq-ouvrir="${esc(e.cle)}">${ingImg(e.nom, 18, e.icone, e.mc, e.menage)}<span class="bq-nm"><span class="nm">${esc(e.nom)}</span>${e.prix ? `<small class="num">${esc(prixTexte(e.prix))}</small>` : ""}</span>${e.note || e.vars ? icone("note", "rec") : ""}${dansListe.has(e.cle) ? icone("cart", "rec") : ""}${e.placard ? icone("box", "rec") : ""}${e.rec ? icone("refresh", "rec") : ""}</button>`).join("")}</div>`).join("")}</div>`;
   });
   if (!html) html = `<div class="vide" style="padding:28px 8px">${q ? "Rien ne correspond. Touche + pour l'ajouter." : S.bq.rec ? "Aucun article récurrent." : S.bq.placard ? "Rien au placard." : "Rien ici pour l'instant."}</div>`;
   return html;
@@ -2280,7 +2319,7 @@ function majFicheIng() {
   const n = e.recettes.length, confirme = S.bq.suppr === e.cle, liste = dansLaListe(e.cle);
   const tags = [["bq-rec-fiche", "refresh", "Récurrent", e.rec, "rec"], e.menage ? null : ["bq-placard-fiche", "box", "Placard", e.placard, "placard"], n ? null : ["bq-menage-fiche", "drop", "Ménager", e.menage, "menage"]].filter(Boolean);
   const varDe = r => Object.keys(e.parVar).filter(k => e.parVar[k].includes(r.id)), fv = e.parVar[S.bq.fvar] ? S.bq.fvar : "";
-  const recettes = e.recettes.filter(r => !fv || e.parVar[fv].includes(r.id)).map(r => `<button class="ligne" data-fiche="${esc(r.id)}">${dishImg(r, 24)}<span class="nm">${esc(r.nom)}</span>${varDe(r).length ? `<span class="bqf-v">${esc(varDe(r).join(", "))}</span>` : ""}<span class="chev">${icone("right")}</span></button>`).join("");
+  const recettes = e.recettes.filter(r => !fv || e.parVar[fv].includes(r.id)).map(r => `<button class="ligne" data-fiche="${esc(r.id)}">${dishImg(r, 24)}<span class="nm">${esc(r.nom)}</span>${S.bq.plus.includes(r.id) ? `<span class="ec-nv">nouveau</span>` : ""}${varDe(r).length ? `<span class="bqf-v">${esc(varDe(r).join(", "))}</span>` : ""}<span class="chev">${icone("right")}</span></button>`).join("");
   const md = $("#modal"), haut = md.querySelector(".fiche") ? md.querySelector(".fiche").scrollTop : 0;
   ["recette", "form", "rep", "src", "choix", "archive"].forEach(k => delete md.dataset[k]);
   md.innerHTML = `<div class="voile centre" data-act="fermer-fond"><div class="fiche bqf" role="dialog" aria-label="${esc(e.court)}">
@@ -2289,6 +2328,7 @@ function majFicheIng() {
       <button type="button" class="ib" data-act="menu3" aria-label="Plus d'actions">${icone("more")}</button>
       <button type="button" class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="menu3" id="menu3" ${confirme ? "" : "hidden"}>${confirme ? "" : `<button data-act="fus-ouvrir">${icone("branche")}Fusionner avec…</button>`}<button class="danger" data-act="bq-suppr">${icone("trash")}${confirme ? (n ? `Confirmer : retirer de ${n} recette${n > 1 ? "s" : ""}` : "Confirmer") : "Supprimer"}</button></div>
+    ${htmlEcarts(e)}
     <div class="bqf-l">${ld("bq-rayon", { lib: "Rayon", teinte: "neutre", val: () => e.rayon, affiche: libelleRayon,
       items: () => rayonsDe(e.menage).map(r => ({ v: r, t: libelleRayon(r) })),
       choisir: v => { majEntree(e.cle, { rayon: v, sous: v === e.rayon ? e.sous : "" }); majBanque(); },
@@ -2388,11 +2428,87 @@ function supprimerVariete() {
   toast("« " + avant[i].n + " » supprimé", () => { const l = varsDe(cle); l.splice(i, 0, avant[i]); majEntree(cle, { vars: l }); majBanque(); });
 }
 
+/* ---------- Changements à vérifier (2.0.4) ----------
+   Pas de repère posé à chaque écriture : on compare la banque à sa dernière version vérifiée (S.suivi). Recette, import, courses,
+   autre appareil : tout est vu, et un retour en arrière efface le surlignage tout seul. Le rayon n'est pas suivi (choix du propriétaire).
+   Les gestes faits dans la banque sont encadrés par debutGeste() … fin() : ce qu'ils changent est vérifié d'office.
+   Attention : changer la façon de calculer les clés (parseItem) ferait passer les ingrédients touchés pour nouveaux. */
+const ficheVue = e => ({ n: e.nom, v: copie(e.vars || []), r: e.recettes.map(r => r.id) });
+// null = rien à vérifier, sinon { nouveau } ou { nom: ancien, vars: { plus, moins }, rec: [ids] } ; fort = à valider par « C'est bon »
+function ecartsDe(e) {
+  if (!S.suivi) return null;
+  const vu = S.suivi[e.cle]; if (!vu) return { nouveau: true, fort: true };
+  const d = {}, a = vu.v || [], b = e.vars || [], sans = (l, m) => l.filter(x => !m.some(y => norm(y.n) === norm(x.n)));
+  if (vu.n !== e.nom) d.nom = vu.n;
+  const plus = sans(b, a), moins = sans(a, b); if (plus.length || moins.length) d.vars = { plus, moins };
+  const rec = e.recettes.filter(r => !(vu.r || []).includes(r.id)).map(r => r.id); if (rec.length) d.rec = rec;
+  d.fort = "nom" in d || !!d.vars;
+  return d.fort || d.rec ? d : null;
+}
+// Note des fiches comme vérifiées. Rend de quoi revenir en arrière.
+function noterVus(chg) {
+  const avant = {}, envoi = {};
+  Object.entries(chg).forEach(([k, v]) => {
+    const a = S.suivi[k] || null; if (stable(a) === stable(v)) return;
+    avant[k] = a; envoi[k] = v; if (v) S.suivi[k] = v; else delete S.suivi[k];
+  });
+  sauverSuivi(envoi);
+  return () => noterVus(avant);
+}
+function debutGeste() {
+  if (!S.suivi) return { fin() {}, annuler() {} };
+  const avant = new Map(banque().map(e => [e.cle, ecartsDe(e) || {}]));
+  let retour = () => {};
+  return { fin() {
+    const chg = {}, reste = new Set();
+    banque().forEach(e => {
+      reste.add(e.cle);
+      const d = ecartsDe(e), a = avant.get(e.cle); if (!d) return;
+      const f = ficheVue(e); if (!a) { chg[e.cle] = f; return; }
+      if (d.nouveau) return;
+      const vu = copie(S.suivi[e.cle]);   // ce qui était déjà à vérifier avant le geste le reste
+      if ("nom" in d && !("nom" in a)) vu.n = f.n;
+      if (d.vars && !a.vars) vu.v = f.v;
+      if (d.rec && !a.rec) vu.r = f.r;
+      chg[e.cle] = vu;
+    });
+    avant.forEach((x, cle) => { if (!reste.has(cle)) chg[cle] = null; });
+    retour = noterVus(chg);
+  }, annuler: () => retour() };
+}
+// Petit point sur Recettes et sur les boutons de la banque. Regroupé : render() passe souvent, et banque() relit toutes les recettes.
+let pointTimer = 0;
+function majPoint() { clearTimeout(pointTimer); pointTimer = setTimeout(() => document.body.classList.toggle("bq-averif", !!S.suivi && banque().some(ecartsDe)), 60); }
+const htmlEcarts = e => {
+  const d = ecartsDe(e); if (!d || !d.fort) return "";
+  const l = (t, avant, apres, k) => `<div class="ec-l"><span class="lbl">${t}</span><span class="ec-v">${avant ? `<s>${esc(avant)}</s>` : ""}${avant && apres ? icone("right") : ""}${apres ? `<b>${esc(apres)}</b>` : ""}</span><button type="button" class="vf-r" data-act="ec-remettre" data-v="${k}">Remettre</button></div>`;
+  const noms = x => x.map(v => v.n).join(", ");
+  return `<div class="ec">${d.nouveau ? `<b>Nouvel ingrédient</b>` : ""}${"nom" in d ? l("Nom", d.nom, e.nom, "nom") : ""}${d.vars ? l("Variantes", noms(d.vars.moins), noms(d.vars.plus), "vars") : ""}
+    <button type="button" class="btn ec-ok" data-act="ec-ok">${icone("check")}C'est bon</button></div>`;
+};
+function remettreEcart(k) {
+  const e = banque().find(x => x.cle === S.bq.detail), vu = e && S.suivi && S.suivi[e.cle]; if (!vu) return;
+  if (k === "nom") majEntree(e.cle, { nom: vu.n, nomFixe: true });
+  else majEntree(e.cle, { vars: copie(vu.v || []).map(v => (e.vars || []).find(x => norm(x.n) === norm(v.n)) || v) });   // avis et notes d'aujourd'hui gardés
+  vibrer("retire"); majBanque();
+}
+function validerEcart() {
+  const e = banque().find(x => x.cle === S.bq.detail); if (!e) return;
+  noterVus({ [e.cle]: ficheVue(e) }); vibrer("coche");
+  fermer(); majBanque();
+}
+function toutValider() {
+  const l = filtreBanque(banque()); if (!l.length) return;
+  const retour = noterVus(Object.fromEntries(l.map(e => [e.cle, ficheVue(e)])));
+  S.bq.verif = false; vibrer("coche"); majBanque();
+  toast(l.length > 1 ? l.length + " articles vérifiés" : "1 article vérifié", () => { retour(); S.bq.verif = true; majBanque(); });
+}
+
 /* ---------- Fusionner deux fiches (2.0.2) ----------
    de -> vers. variante = { n, a, t? } : le texte des recettes reste, la fiche devient une variante. null : un seul nom, recettes réécrites. */
 function fusionner(de, vers, variante) {
   const tous = banque(), a = tous.find(x => x.cle === de), b = tous.find(x => x.cle === vers); if (!a || !b || a === b) return;
-  const sauve = copie(S.banque), avant = [], m = menuEnCours(), ajouts = m && copie(m.ajouts || []);
+  const sauve = copie(S.banque), avant = [], m = menuEnCours(), ajouts = m && copie(m.ajouts || []), g = debutGeste();
   // Les variantes de la fiche absorbée suivent, avec leur écriture d'origine figée
   const vars = copie(b.vars || []), suivent = (a.vars || []).map(v => Object.assign({}, v, { e: ecrit(a, v) }));
   if (variante) suivent.unshift(Object.assign({ a: 0 }, a.note ? { t: a.note } : {}, variante, { e: a.court }));
@@ -2413,14 +2529,14 @@ function fusionner(de, vers, variante) {
   if (a.rec && !b.rec) chg.rec = true;
   if (a.prix && !b.prix) chg.prix = a.prix;
   if (a.note && !b.note && !variante) chg.note = a.note;
-  poserEntree(vers, chg); sauverBanque();
+  poserEntree(vers, chg); sauverBanque(); g.fin();
   if (S.bq.detail) S.bq.detail = vers;
   vibrer("ajout"); majBanque(); if (!S.bq.ouvert) render();
   toast(`« ${a.court} » ${variante ? "est une variante de" : "fusionné dans"} « ${b.court} »`, () => {
     avant.forEach(x => { const r = recette(x.r.id); if (!r) return; r.ingredients = x.ings; if (x.src) r.ingredientsSource = x.src; else delete r.ingredientsSource; ecrireRecette(r); });
     annulerAst();
     const l = m && actuel(m); if (l && !variante && stable(l.ajouts || []) !== stable(ajouts)) { l.ajouts = ajouts; ecrireMenu(l); }
-    S.banque = sauve; sauverBanque(); if (S.bq.detail) S.bq.detail = de; majBanque(); if (!S.bq.ouvert) render();
+    S.banque = sauve; sauverBanque(); g.annuler(); if (S.bq.detail) S.bq.detail = de; majBanque(); if (!S.bq.ouvert) render();
   });
 }
 // Ce qui distingue « épinards frais » de « épinards » : « frais »
@@ -2634,7 +2750,7 @@ function validerAjoutBanque() {
   const ex = banque().find(e => e.cle === cleBanque(v));
   fermer();
   if (ex) { S.bq.onglet = ex.menage ? "menage" : "ing"; return ouvrirFicheBanque(ex.cle), toast("Déjà dans la banque"); }
-  const e = ajouterBanque(v, bqa.menage, bqa.rayon);
+  const g = debutGeste(), e = ajouterBanque(v, bqa.menage, bqa.rayon); g.fin();
   S.bq.onglet = e.menage ? "menage" : "ing";
   const q = $("#q-bq"); if (q) q.value = "";
   majBanque(); vibrer("ajout");
@@ -2667,7 +2783,7 @@ function ajouterDepuisBanque() {
     S.bq.onglet = ex.menage ? "menage" : "ing"; champ.value = ex.court;
     majBanque(); return toast("Déjà dans la banque");
   }
-  const e = ajouterBanque(v, S.bq.onglet === "menage");
+  const g = debutGeste(), e = ajouterBanque(v, S.bq.onglet === "menage"); g.fin();
   if (S.bq.choisir) ajouterALaListe(e.nom, e.menage);
   champ.value = ""; ouvrirFicheBanque(e.cle);
   toast((S.bq.choisir ? "Ajouté à la liste et dans « " : "Ajouté dans « ") + libelleRayon(e.rayon) + " »");
@@ -5638,6 +5754,10 @@ document.addEventListener("click", e => {
     case "bqa-ok": validerAjoutBanque(); break;
     case "bq-onglet": S.bq.onglet = el.dataset.v; if (S.bq.sel) S.bq.sel = new Set(); majBanque(); break;
     case "bq-rec": S.bq.rec = !S.bq.rec; majBanque(); break;
+    case "bq-verif": S.bq.verif = !S.bq.verif; vibrer("pas"); majBanque(); break;
+    case "ec-ok": validerEcart(); break;
+    case "ec-tout": toutValider(); break;
+    case "ec-remettre": remettreEcart(el.dataset.v); break;
     case "bq-placard": S.bq.placard = !S.bq.placard; majBanque(); break;
     case "bq-placard-fiche": { const e = banque().find(x => x.cle === S.bq.detail); if (e) { majEntree(e.cle, { placard: !e.placard }); majBanque(); } break; }
     case "courses-plus": menuCourses(el); break;

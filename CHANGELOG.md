@@ -1,5 +1,12 @@
 # Foodix — journal des nouveautés
 
+## 2.0.4 — 2026-12-23
+- Banque : un ingrédient nouveau, ou dont le nom ou les variantes changent à cause d'une recette, d'un import ou de la liste de courses, passe sur fond jaune jusqu'à ce que tu le valides.
+- Sa fiche montre l'ancienne et la nouvelle valeur : « C'est bon » ou « Remettre ».
+- Trait bleu : l'ingrédient sert dans une recette de plus. Ouvrir sa fiche montre laquelle et enlève le trait.
+- Filtre « À vérifier » avec « Tout valider » (et « Annuler »). Un point sur Recettes signale qu'il y a quelque chose à vérifier.
+- Ce que tu changes toi-même dans la banque n'est pas surligné. Au premier lancement, tout est considéré comme vérifié.
+
 ## 2.0.3 — 2026-12-23
 - Banque : corrigé, elle pouvait se vider toute seule (produits ménagers, ingrédients ajoutés à la main, réglages) après une action qui n'y changeait rien, par exemple supprimer ou renommer un ingrédient sans réglage.
 

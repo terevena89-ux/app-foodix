@@ -1491,3 +1491,16 @@ body.rec-on > header { position: static; }
 .ray-b { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
 .ray-b span { flex: 1; min-width: 0; } .ray-b small { color: var(--discret); } .ray-b .ic { width: 16px; height: 16px; color: var(--discret); }
 .ac-s input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--encre); }
+
+/* Changements à vérifier (2.0.4) : fond jaune = à valider, trait bleu = une recette de plus */
+.bq-t.ec-fort { background: var(--ambre-doux); border-color: var(--ambre); }
+.bq-t.ec-rec { box-shadow: inset 3px 0 0 var(--bleu); }
+.ec-tout { width: 100%; margin: 8px 0; justify-content: center; } body.pc .ec-tout { width: auto; }
+.ec { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--ambre-doux); font-size: 13.5px; }
+.ec > b { color: var(--ambre); }
+.ec-l { display: flex; align-items: center; gap: 8px; min-width: 0; } .ec-l .lbl { flex: none; }
+.ec-v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: anywhere; } .ec-v s { color: var(--discret); } .ec-v .ic { width: 13px; height: 13px; color: var(--discret); }
+.ec-ok { justify-content: center; }
+.ec-nv { flex: none; font-size: 12px; font-weight: 700; color: var(--bleu); }
+.bq-seg .pt::after, body.bq-averif #menu-long [data-act="banque"] span::after, body.bq-averif [data-pc="page"][data-v="banque"] span::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--fav); vertical-align: middle; }
+body.bq-averif .tabs [data-tab="recettes"]::after { content: ""; position: absolute; top: 9px; left: calc(50% + 11px); width: 7px; height: 7px; border-radius: 50%; background: var(--fav); }
