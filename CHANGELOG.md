@@ -1,5 +1,15 @@
 # Foodix — journal des nouveautés
 
+## 2.0.2 — 2026-12-23
+- Banque : bouton « Rayons » (aussi dans Réglages › Recettes) pour créer, renommer, supprimer et glisser les rayons dans l'ordre du magasin. La liste de courses suit cet ordre.
+- Sous-catégories dans chaque rayon, réglables. Titres dans la banque seulement ; dans les courses, les articles proches se suivent.
+- Variantes : « poivron rouge » reste écrit dans la recette mais appartient à la fiche « poivron ». Les courses font une seule ligne, « poivrons 3 (dont 1 rouge) ». Avis, note et recettes par variante dans la fiche.
+- Fusionner deux fiches (menu ⋯) : un seul nom, ou l'une devient une variante de l'autre. « Annuler » remet tout comme avant.
+- « Choisir » dans la banque : ranger plusieurs articles d'un coup dans un rayon ou une sous-catégorie.
+- Supprimer un rayon ou une sous-catégorie : l'appli demande où ranger ses articles.
+- Excel : colonne « Sous-catégorie », onglets « Variantes » (ancien « Variétés », toujours relu) et « Rayons ».
+- « c/s » et « c/c » sont compris comme des cuillères.
+
 ## 2.0.1 — 2026-12-23
 - À vérifier : après l'import d'un Excel complété par Claude (colonne « À vérifier »), chaque recette touchée passe en carte avec l'ancienne et la nouvelle valeur. Tout est bon, Remettre, ou changer la valeur.
 - Un repère « À vérifier » reste sur la fiche tant que la recette n'est pas validée. Accès aussi par Réglages › Recettes.

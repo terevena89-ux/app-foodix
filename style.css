@@ -1475,3 +1475,19 @@ body.rec-on > header { position: static; }
 .vf-v { font-size: 15px; color: var(--fav); overflow-wrap: anywhere; }
 .vf-ing { margin: 0; color: var(--discret); font-size: 13px; line-height: 1.4; }
 .cp-nav .vf-p { flex: 0 0 50px; padding: 0; }
+
+/* ---------- 2.0.2 : variantes, sous-catégories, rangement ---------- */
+.bq-sous { margin: 8px 0 0; font-size: 12.5px; font-weight: 700; color: var(--discret); }
+.bqf-v { flex-shrink: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 700; color: var(--discret); }
+.va-nb { flex-shrink: 0; display: flex; align-items: center; gap: 2px; height: 46px; padding: 0; border: 0; background: none; color: var(--discret); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.va-nb .ic { width: 14px; height: 14px; } .va-nb.on { color: var(--accent); }
+.bq-lot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--trait); background: var(--carte); }
+.bq-lot b { flex: 1; min-width: 0; } .bq-lot .btn { height: 42px; }
+.ic-pop .petite { max-height: 75dvh; }
+.dest-l { min-height: 0; max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; }
+.dest-l .ld-o { min-height: 42px; font-weight: 700; white-space: normal; } .dest-l .ld-o.sous { padding-left: 26px; font-weight: 600; color: var(--discret); }
+.fus-s { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; } .fus-s b { min-width: 0; overflow-wrap: anywhere; } .fus-s .ic { width: 16px; height: 16px; color: var(--discret); }
+.fiche.petite.fus .sub { margin: 0; } .fus .cherche { flex: none; }
+.ray-b { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+.ray-b span { flex: 1; min-width: 0; } .ray-b small { color: var(--discret); } .ray-b .ic { width: 16px; height: 16px; color: var(--discret); }
+.ac-s input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--encre); }

@@ -11,7 +11,7 @@ const norm = s => String(s ?? "").replace(/œ/g,"oe").replace(/Œ/g,"oe").replac
 
 /* ---------- Ingrédients ---------- */
 // Unités reconnues (et leur écriture propre)
-const UNITS = {"g":"g","gr":"g","kg":"kg","ml":"ml","cl":"cl","dl":"dl","l":"L","c.a.s":"c. à s.","cas":"c. à s.","cs":"c. à s.","c.a.c":"c. à c.","cac":"c. à c.","cc":"c. à c.","boite":"boîte","boites":"boîte","tranche":"tranche","tranches":"tranche","gousse":"gousse","gousses":"gousse","sachet":"sachet","sachets":"sachet","pot":"pot","pots":"pot","paquet":"paquet","paquets":"paquet","botte":"botte","bottes":"botte","plaque":"plaque","plaques":"plaque","pincee":"pincée","pincees":"pincée","verre":"verre","verres":"verre","brin":"brin","brins":"brin"};
+const UNITS = {"g":"g","gr":"g","kg":"kg","ml":"ml","cl":"cl","dl":"dl","l":"L","c.a.s":"c. à s.","cas":"c. à s.","cs":"c. à s.","c/s":"c. à s.","c/c":"c. à c.","c.a.c":"c. à c.","cac":"c. à c.","cc":"c. à c.","boite":"boîte","boites":"boîte","tranche":"tranche","tranches":"tranche","gousse":"gousse","gousses":"gousse","sachet":"sachet","sachets":"sachet","pot":"pot","pots":"pot","paquet":"paquet","paquets":"paquet","botte":"botte","bottes":"botte","plaque":"plaque","plaques":"plaque","pincee":"pincée","pincees":"pincée","verre":"verre","verres":"verre","brin":"brin","brins":"brin"};
 // Cuillères écrites avec des espaces (« c. à s. », « cuillère à soupe »…) : reconnues à part
 const CUILLERES = [
   [/^(?:c\.?\s*(?:a|à)\s*s\.?|cuill?(?:e|è)?r?e?s?\.?\s+(?:a|à)\s+soupe)\s+(?:de\s+|d')?/i, "c. à s."],
@@ -59,12 +59,12 @@ function keyOfAncien(name){ return norm(name).replace(/^(de |d')/,"").split(" ")
 // (testés sur le nom tel quel ET au singulier : « pommes de terre » trouve « pomme de terre »)
 const AISLES = [
   ["surgeles","Surgelés",/surgele/],
-  ["epices","Épices et condiments",/(^| )(sel|poivre|moutarde|sauce soja|herbe|epice|cumin|paprika|muscade|thym|bouquet garni|cube|bouillon|levure|cinq epice|safran|anis|cannelle|piment|mayonnaise|zaatar|menthe sechee|tahini|nuoc|pate de curry)/],
+  ["epices","Épices et condiments",/(^| )(sel|poivre|moutarde|sauce soja|herbe|epice|cumin|paprika|muscade|thym|bouquet garni|cube|bouillon|levure|cinq epice|safran|anis|cannelle|piment|mayonnaise|zaatar|menthe sechee|tahini|nuoc|pate de curry|coriandre (moulue|en poudre)|graines? de (fenouil|moutarde))/],
   ["conserves","Conserves",/(boite|conserve|concass|lait de coco|(^| )thon|sardine|(^| )mais|coulis|pelee|cornichon|(^| )olive)/],
   ["boissons","Boissons",/(^| )(jus(?! de citron)|eau( |$)|eau gazeuse|vin( |$)|biere|cidre|sirop(?! d.erable)|soda|limonade|cafe|the( |$)|tisane|cognac|rhum|whisky|porto|champagne|martini|pastis)/],
   ["sucre","Sucré",/(^| )(sucre|chocolat|biscuit|confiture|miel|cacao|vanille|caramel|bonbon|gateau|cookie|nutella|pate a tartiner|sirop d.erable|pepites|cassonade|vergeoise|meringue|speculoos|madeleine|praline|creme de marron)/],
   ["epicerie","Épicerie",/(sechee|seches|beurre de cacah|morilles|champignons noirs|croutons|sauce )/],
-  ["boucherie","Boucherie, charcuterie, poisson",/(^| )(boeuf|veau|porc|poulet|lardon|jambon|chorizo|saucisse|merguez|chipolata|boudin|magret|steak|cordon|chair a saucisse|petit sale|crevette|saumon|morue|poisson|surimi|rillette|canard|dinde)/],
+  ["boucherie","Boucherie, charcuterie, poisson",/(^| )(boeuf|veau|agneau|lapin|porc|poulet|lardon|jambon|chorizo|saucisse|merguez|chipolata|boudin|magret|steak|cordon|chair a saucisse|petit sale|crevette|saumon|morue|poisson|surimi|rillette|canard|dinde)/],
   ["cremerie","Crèmerie, œufs, frais",/(^| )(oeuf|lait|beurre|creme|fromage|gruyere|parmesan|mozzarella|feta|chevre|roquefort|bleu|reblochon|cheddar|yaourt|pate brisee|ravioles|gnocchi|tofu)/],
   ["boulangerie","Boulangerie",/(^| )(pain|baguette|tortilla)/],
   ["legumes","Légumes et herbes",/(^| )(tomate|courgette|aubergine|poivron|oignon|echalote|ail|carotte|poireau|champignon|salade|roquette|concombre|menthe|persil|basilic|coriandre|ciboulette|aneth|estragon|sauge|gingembre|chou|betterave|epinard|potimarron|navet|legume|pousse|chataigne|pomme de terre|patate|courge|haricots? verts?|petit(s)? pois|fenouil|celeri|radis|asperge|brocoli|endive)/],
