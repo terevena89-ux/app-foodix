@@ -1,5 +1,8 @@
 # Foodix — journal des nouveautés
 
+## 2.0.3 — 2026-12-23
+- Banque : corrigé, elle pouvait se vider toute seule (produits ménagers, ingrédients ajoutés à la main, réglages) après une action qui n'y changeait rien, par exemple supprimer ou renommer un ingrédient sans réglage.
+
 ## 2.0.2 — 2026-12-23
 - Banque : bouton « Rayons » (aussi dans Réglages › Recettes) pour créer, renommer, supprimer et glisser les rayons dans l'ordre du magasin. La liste de courses suit cet ordre.
 - Sous-catégories dans chaque rayon, réglables. Titres dans la banque seulement ; dans les courses, les articles proches se suivent.

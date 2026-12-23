@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.0.2";
+const VERSION = "2.0.3";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -156,7 +156,9 @@ function sauverBanque() {
   const apres = carteBanque(S.banque);
   const bqm = banqueConnue ? difference(banqueConnue, apres) : apres;
   banqueConnue = copie(apres);
-  setDoc(refDonnees(), { bqm, banque: deleteField(), toujours: S.toujours }, { merge: true }).catch(erreurEcriture);
+  const envoi = { banque: deleteField(), toujours: S.toujours };
+  if (Object.keys(bqm).length) envoi.bqm = bqm;   // jamais bqm: {} : même en merge, une carte vide REMPLACE toute la banque (perdue le 2026-12-23)
+  setDoc(refDonnees(), envoi, { merge: true }).catch(erreurEcriture);
 }
 
 // Textures Minecraft : document à part (users/{uid}/app-foodix/donnees/textures/mc), lourd et rarement modifié,
