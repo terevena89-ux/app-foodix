@@ -1,5 +1,17 @@
 # Foodix — journal des nouveautés
 
+## 2.0.0 — 2026-12-23
+- PC : version refaite presque de zéro, dans le même style que le téléphone (qui ne change pas).
+- Une grande barre pour chercher dans tout (recettes, luxe, à tester) ou ajouter. Y coller une recette entière la prépare toute seule.
+- Catégories en onglets. L'icône Foodix ouvre un tiroir complet, qu'on peut épingler.
+- La fiche s'ouvre à côté des recettes, sans rien recouvrir. Son bord gauche se glisse pour régler la largeur (double-clic : taille d'origine).
+- Saisie en blocs de texte : un ingrédient par ligne, une étape par ligne (« - » : détail de l'étape). Bouton « Enregistrer et suivante ».
+- Classement : glisser une recette sur une catégorie, Luxe ou le menu. Ctrl ou Maj + clic pour en choisir plusieurs.
+- Affichage en Images, Lignes ou Tableau (triable, cases modifiables d'un clic).
+- Menu et liste de courses côte à côte, rayons en colonnes. Banque, Astuces et Livres en plein écran.
+- Portions − / + dans la fiche : les quantités suivent, la recette ne change pas.
+- Clavier : « / » pour chercher, Entrée pour ouvrir ou créer, Ctrl + Entrée pour enregistrer, Échap pour fermer.
+
 ## 1.8.2 — 2026-12-21
 - Menu : chaque plat a ses propres portions (couverts sur l'image du plat). Toucher le plat déplie ses réglages : Portions − / +, et Courses Sans / À faire / Faites.
 - État des courses sous le nom : caddie avec liste orange « Courses à faire (dans la liste) », caddie plein vert « Courses faites » (quand tous ses ingrédients sont cochés, ou marqué à la main), barré « Sans courses », marmite « Cuisiné ».

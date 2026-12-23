@@ -21,10 +21,12 @@ import { firebaseConfig } from "./firebase-config.js";
 import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } from "./excel-style.js";
 import { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLE_ORDER, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, MC, mcCherche, PERSO, brut } from "./pixel.js";
 import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
+// Version PC (2.0.0) : tout est dans pc.js / pc.css ; ici, seulement des aiguillages « estPC() »
+import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC, clicPC, ouvertPC, fermerDessusPC, fichePC, couperIng, echelle, formPC, brancherFormPC, lireIngsPC, lireEtapesPC, livresPC } from "./pc.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "1.8.2";
+const VERSION = "2.0.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -532,8 +534,8 @@ function voler(img, delai = 0) {
 function rerendre() {
   if (!S.pret) return;
   const a = document.activeElement;
-  if (a && a.id === "q") { majListe(); renderPanneau(); return; }
-  if (a && a.id === "q-sect") { majSect(); renderPanneau(); return; }
+  if (a && a.id === "q" && !estPC()) { majListe(); return; }   // PC : la case vit hors de #main, tout peut être redessiné
+  if (a && a.id === "q-sect") { majSect(); return; }
   render();
   // la fiche ouverte suit les changements (mais on ne touche jamais au formulaire en cours de saisie)
   if ($("#modal").dataset.recette && !$("#modal").dataset.form) {
@@ -555,7 +557,7 @@ function render() {
   document.body.classList.toggle("rec-on", !estPC() && S.onglet === "recettes" && !S.sect);
   document.body.classList.toggle("crs-on", crs); document.body.classList.toggle("crs-mag", crs && enMagasin());
   if (S.bulle && !crs && !estPC()) fermerBulle();
-  if (estPC()) { renderCote(); renderRecettes(); renderPanneau(); majCadre(); return; }
+  if (estPC()) return renderPC();
   const m = menuEnCours();
   const titres = {
     menu: ["Menu", ""],
@@ -594,92 +596,12 @@ function renderConnexion() {
     <div><button class="btn pri" data-act="connexion">Se connecter avec Google</button></div></div>`;
 }
 
-/* ---------- 4 ter. Version bureau (PC) ---------- */
-// Grand écran + souris : barre à gauche, recettes en grille au centre, Liste / Menu dans une colonne à droite.
-// Fiche et formulaire de recette s'ouvrent dans cette colonne (#modal.lateral) ; les autres fenêtres restent au centre.
+/* ---------- 4 ter. Version bureau (PC) : voir pc.js ---------- */
 const largePC = matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
 const estPC = () => largePC.matches;
-const zid = () => estPC() ? "#pzone" : "#main";   // où dessiner Courses / Menu
-const zl = () => $(zid());
-S.ponglet = lireLocal("fx-ponglet", "courses");
-let panneauOuvert = lireLocal("fx-panneau", "1") === "1";
-
-function appliquerPC() {
-  document.body.classList.toggle("pc", estPC());
-  document.body.style.setProperty("--lc", lireLocal("fx-lc", "210") + "px");
-  document.body.style.setProperty("--lp", lireLocal("fx-lp", "380") + "px");
-  majCadre();
-}
-largePC.addEventListener("change", () => { appliquerPC(); if (S.pret) render(); });
-
-function majCadre() {
-  const md = $("#modal"), d = md.dataset;
-  const lat = estPC() && !!md.innerHTML && !!(d.recette || d.form) && !["rep", "choix", "asm", "filtres", "archive"].some(k => d[k]);
-  md.classList.toggle("lateral", lat);
-  document.body.classList.toggle("p-vis", estPC() && (panneauOuvert || lat));
-  document.querySelectorAll("#liste .sel").forEach(b => b.classList.remove("sel"));
-  if (lat && d.recette) { const c = $(`#liste [data-fiche="${CSS.escape(d.recette)}"]`); if (c) c.classList.add("sel"); }
-}
-// attributeFilter obligatoire : sinon la classe « lateral » posée ici relancerait l'observateur en boucle
-new MutationObserver(majCadre).observe($("#modal"), { childList: true, attributes: true,
-  attributeFilter: ["data-recette", "data-form", "data-rep", "data-choix", "data-asm", "data-filtres", "data-archive"] });
-
-function renderCote() {
-  if (!estPC()) return;
-  const cats = {};
-  courantes().forEach(r => { if (r.categorie) cats[r.categorie] = (cats[r.categorie] || 0) + 1; });
-  const nav = (act, ic, txt, on, n = "") => `<button class="nav ${on ? "on" : ""}" data-act="${act}">${icone(ic)}<span>${txt}</span>${n !== "" ? `<b>${n}</b>` : ""}</button>`;
-  $("#cote").innerHTML = `<div class="logo"><img src="icones/icone.svg" width="22" height="22" alt="">Foodix</div>
-    ${nav("pc-recettes", "book", "Recettes", !S.bq.ouvert && !S.sect && !S.f.cats.length, courantes().length)}
-    ${nav("pc-luxe", "couronne", "Luxe", !S.bq.ouvert && S.sect === "luxe")}
-    ${nav("pc-tester", "fiole", "À tester", !S.bq.ouvert && S.sect === "tester")}
-    ${nav("pc-astuces", "ampoule", "Astuces", !S.bq.ouvert && S.sect === "astuces")}
-    ${nav("pc-menu", "cal", "Menu", panneauOuvert && S.ponglet === "menu")}
-    ${nav("pc-courses", "cart", "Liste de courses", panneauOuvert && S.ponglet === "courses")}
-    ${nav("banque", "carrot", "Banque", S.bq.ouvert)}
-    <div class="groupe">Catégories</div>
-    ${Object.keys(cats).sort((a, b) => a.localeCompare(b, "fr")).map(c =>
-      `<button class="nav ${!S.bq.ouvert && !S.sect && S.f.cats.length === 1 && S.f.cats[0] === c ? "on" : ""}" data-cat="${esc(c)}"><span>${esc(c)}</span><b>${cats[c]}</b></button>`).join("")}
-    <button class="nav bas" data-act="reglages">${icone("gear")}<span>Réglages</span></button>`;
-}
-
-function renderPanneau() {
-  if (!estPC()) return;
-  const m = menuEnCours();
-  const sous = S.ponglet === "menu" ? ""
-    : (m ? "du " + new Date(m.cree).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "");
-  $("#p-tete").innerHTML = `<span class="seg">${[["courses", "Liste"], ["menu", "Menu"]].map(([k, t]) =>
-    `<button class="${S.ponglet === k ? "on" : ""}" data-ponglet="${k}">${t}</button>`).join("")}</span>
-    <span class="sub">${sous}</span><button class="ib" data-act="p-fermer" aria-label="Fermer la colonne">${icone("x")}</button>`;
-  if (S.ponglet === "menu") renderMenu(); else renderCourses();
-}
-
-function montrerPanneau(onglet, ouvert = true) {
-  if ($("#modal").classList.contains("lateral")) fermer();  // la fiche cède la place à la liste
-  if (onglet) { S.ponglet = onglet; ecrireLocal("fx-ponglet", onglet); }
-  panneauOuvert = ouvert; ecrireLocal("fx-panneau", ouvert ? "1" : "0");
-  render();
-}
-
-// Bords à glisser pour élargir la barre de gauche (--lc) ou la colonne de droite (--lp), gardés sur cet appareil
-function redimensionner(el, cle, min, max, sens) {
-  el.addEventListener("pointerdown", e => {
-    e.preventDefault(); el.setPointerCapture(e.pointerId);
-    el.classList.add("actif"); document.body.classList.add("redim-en-cours");
-    const x0 = e.clientX, v0 = parseInt(getComputedStyle(document.body).getPropertyValue("--" + cle)) || min;
-    let v = v0;
-    const bouge = ev => { v = Math.max(min, Math.min(max, v0 + sens * (ev.clientX - x0))); document.body.style.setProperty("--" + cle, v + "px"); };
-    el.addEventListener("pointermove", bouge);
-    el.addEventListener("pointerup", () => {
-      el.removeEventListener("pointermove", bouge);
-      el.classList.remove("actif"); document.body.classList.remove("redim-en-cours");
-      ecrireLocal("fx-" + cle, String(v));
-    }, { once: true });
-  });
-}
-redimensionner($("#redim-c"), "lc", 160, 340, 1);
-redimensionner($("#redim-p"), "lp", 280, 700, -1);
-appliquerPC();
+// Où dessiner : tel = #main ; PC = deux colonnes côte à côte, toujours présentes
+const zm = () => $(estPC() ? "#pmenu" : "#main"), zc = () => $(estPC() ? "#pzone" : "#main");
+largePC.addEventListener("change", () => { fermer(); if (S.bulle) fermerBulle(); $("#main").innerHTML = $("#pmenu").innerHTML = $("#pzone").innerHTML = ""; changerCadre(); if (S.pret) render(); });
 
 /* ---------- 4 bis. Menu : des propositions de plats ---------- */
 // Pas de jours ni de semaines : « Nouveau menu » propose N plats tirés au sort (S.propo).
@@ -955,7 +877,7 @@ const motsMenu = () => lireLocal("fx-menu-mots", "mots") === "mots";
 // Écran Menu (1.8.2) : toucher un plat déplie ses portions et ses courses ; « Ajouter » = Chercher / Tirer au sort
 function renderMenu() {
   const m = menuEnCours();
-  if (!S.recettes.length) { zl().innerHTML = `<div class="vide">Pas encore de recettes pour tirer un menu.<div class="vide-act"><button class="btn pri" data-act="aller-recettes">${icone("book")}Aller aux recettes</button></div></div>`; return; }
+  if (!S.recettes.length) { zm().innerHTML = `<div class="vide">Pas encore de recettes pour tirer un menu.<div class="vide-act"><button class="btn pri" data-act="aller-recettes">${icone("book")}Aller aux recettes</button></div></div>`; return; }
   const et = m ? etatsCourses(m) : null, attente = new Set(et ? [...et.liste, ...et.questions].map(e => e.cle) : []), mots = motsMenu();
   const dansListe = ((m && m.repas) || []).map((x, i) => {
     const r = recette(x.id);
@@ -974,9 +896,10 @@ function renderMenu() {
         <span class="txt"><span class="nm">${esc(r.nom + (s ? ", " + s : ""))}</span><span class="mn-co ${c}">${icone(ICO_CO[c])}${mots ? MOTS_CO[c] : ""}</span></span></button>
       <button class="cb" data-act="fait" data-i="${i}" aria-label="${x.fait ? "Pas encore cuisiné" : "Cuisiné"}">${x.fait ? icone("check") : ""}</button></div>${dep}</div>`;
   }).join("");
-  zl().innerHTML = `<div class="sec-t"><h3>Ma liste</h3>${dansListe ? `<button class="lien-btn vider" data-act="vider-liste">${icone("trash")}Vider</button>` : ""}</div>`
+  const vider = dansListe ? `<button class="lien-btn vider" data-act="vider-liste">${icone("trash")}Vider</button>` : "";
+  zm().innerHTML = (estPC() ? `<div class="pc-tete"><h1>Menu</h1><span class="sp"></span>${vider}<button class="btn pri" data-act="ajout">${icone("plus")}Ajouter</button></div>` : `<div class="sec-t"><h3>Ma liste</h3>${vider}</div>`)
     + (dansListe ? `<div class="repas">${dansListe}</div>` : `<div class="vide petit">Aucun plat dans la liste.</div>`)
-    + (estPC() ? `<div class="aj-bas"><button class="btn pri" data-act="ajout">${icone("plus")}Ajouter</button></div>` : `<div class="aj-place"></div>`);
+    + `<div class="aj-place"></div>`;
   if (S.aj && $("#modal").dataset.aj) majAjout();
 }
 
@@ -1422,7 +1345,7 @@ function allerMagasin(oui) {
   fermerBulle();
   ecrireLocal("fx-mag", oui ? menuEnCours().id : "");
   vibrer(oui ? "gros" : "pas"); placardOuvert = false;
-  render(); if (!estPC()) window.scrollTo(0, 0); else zl().scrollTop = 0;
+  render(); if (!estPC()) window.scrollTo(0, 0); else zc().scrollTop = 0;
   const d = $(".c-def");
   if (d) d.animate([{ opacity: 0, transform: animOK() ? `translateX(${oui ? 40 : -40}px)` : "none" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
 }
@@ -1445,7 +1368,7 @@ function teteCourses(m, et) {
   const rec = optC("duo") === "moit"
     ? `<div class="c-duo">${pilC("rec", "rec", icone("boucle"), nb(e => e.rec), "Récurrents")}${pilC("men", "men", icone("spray"), nb(e => e.menage), "Ménager")}</div>`
     : pilC("rec dbl", "rec", icone("boucle") + icone("spray"), nb(e => e.rec || e.menage), "Récurrents et ménager");
-  return `<div class="c-h prep"><h2>Préparer une liste</h2>${estPC() ? "" : `<button class="ib" data-act="reglages" aria-label="Réglages">${icone("gear")}</button>`}<button class="ib" data-act="courses-plus" aria-label="Plus d'actions">${icone("more")}</button></div>
+  return `<div class="c-h prep"><h2>${estPC() ? "Liste de courses" : "Préparer une liste"}</h2>${estPC() ? "" : `<button class="ib" data-act="reglages" aria-label="Réglages">${icone("gear")}</button>`}<button class="ib" data-act="courses-plus" aria-label="Plus d'actions">${icone("more")}</button></div>
     <div class="c-pils">${pilC("plt", "plats", icone("casserole"), platsListe(m).filter(o => !o.x.hors).length, "Plats")}${rec}${pilC("mis", "cote", icone("clock"), et.cote.length, "De côté")}</div>`;
 }
 const ligneC = (e, mag) => `<div class="c-li" data-k="${esc(e.cle)}"><div class="c-der">De côté${icone("clock")}</div><div class="c-c">${mag ? `<button class="c-cb" aria-label="Pris">${icone("check")}</button>` : ""}<span class="c-ico">${imgIng(e.nom, 24)}${icone("check")}</span><span class="c-tx"><span class="c-n">${esc(e.nom)}</span>${partiel(e) ? `<small>${esc(fmtQty(e.pris, e.unite))} déjà pris</small>` : ""}</span>${e.qte != null ? `<span class="c-q num">${esc(fmtQty(resteA(e), e.unite))}</span>` : ""}</div></div>`;
@@ -1478,8 +1401,8 @@ function renderCourses() {
   const m = menuEnCours(), mag = enMagasin(), mode = mag ? "mag" : "prep";
   if (el && el.dataset.mode === mode && (animsC || (gliC && gliC.on))) { retardC = true; return; }
   retardC = false;
-  if (!el || el.dataset.mode !== mode || !zl().contains(el)) {   // sinon on garde la case Ajouter telle quelle : le clavier reste ouvert
-    zl().innerHTML = `<div class="crs" data-mode="${mode}"><div class="c-tete"></div><div class="c-def"></div>${mag ? "" : `<div class="c-pied"><input id="ajout-art" placeholder="Ajouter" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done"><span class="c-go"></span></div>`}</div>`;
+  if (!el || el.dataset.mode !== mode || !zc().contains(el)) {   // sinon on garde la case Ajouter telle quelle : le clavier reste ouvert
+    zc().innerHTML = `<div class="crs" data-mode="${mode}"><div class="c-tete"></div><div class="c-def"></div>${mag ? "" : `<div class="c-pied"><input id="ajout-art" placeholder="Ajouter" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done"><span class="c-go"></span></div>`}</div>`;
     el = $(".crs[data-mode]");
   }
   el.className = `crs k${optC("col")} s-${optC("art")} ${mag ? "mag" : ""}`;
@@ -1723,7 +1646,7 @@ function marquerBulle() {
 function placerBulle() {
   const v = $("#bulle-c"), crs = $(".crs[data-mode]"); if (!v || !crs) return;
   const z = crs.getBoundingClientRect(), b = boutonB().getBoundingClientRect(), haut = S.bulle === "sugg";
-  const y = haut ? (estPC() ? zl().getBoundingClientRect().top : 0) : crs.querySelector(".c-tete").getBoundingClientRect().bottom;
+  const y = haut ? (estPC() ? zc().getBoundingClientRect().top : 0) : crs.querySelector(".c-tete").getBoundingClientRect().bottom;
   Object.assign(v.style, { left: z.left + "px", width: z.width + "px", top: y + "px", bottom: haut ? innerHeight - $(".c-pied").getBoundingClientRect().top + "px" : 0 });
   v.style.setProperty("--x", Math.min(z.width - 34, Math.max(30, (haut ? 80 : b.left + b.width / 2 - z.left) - 12)) + "px");
   v.style.setProperty("--co", `var(${couleurB()})`);
@@ -2494,6 +2417,7 @@ function filtrees() {
 }
 
 function renderRecettes() {
+  if (estPC()) return S.pret && renderPC();
   if (S.sect) return renderSect();
   if (!S.recettes.length) {
     $("#main").innerHTML = `<div class="vide">Aucune recette pour l’instant.<div class="pied2" style="justify-content:center;margin-top:14px">
@@ -2507,16 +2431,12 @@ function renderRecettes() {
   const cherche = `<label class="cherche">${icone("search")}<input id="q" type="search" placeholder="Chercher…" value="${esc(f.q)}" autocomplete="off" enterkeyhint="search">
       ${f.q ? `<button data-act="effacer-q" aria-label="Effacer">${icone("x")}</button>` : ""}</label>`;
   const barre = `<div class="barre-r">
-      ${estPC() ? "" : `<button class="chip ico loupe" data-act="chercher-r" aria-label="Chercher">${icone("search")}</button>`}<button class="chip tri ${S.tri !== "categorie" ? "change" : ""}" data-act="trier" aria-label="Trier">${icone(TRIS[S.tri][1])}<b>${TRIS[S.tri][0]}</b>${S.tri !== "categorie" ? `<span class="tri-x" data-act="tri-reset" aria-label="Revenir au tri par catégorie">${icone("x")}</span>` : ""}</button>
+      <button class="chip ico loupe" data-act="chercher-r" aria-label="Chercher">${icone("search")}</button><button class="chip tri ${S.tri !== "categorie" ? "change" : ""}" data-act="trier" aria-label="Trier">${icone(TRIS[S.tri][1])}<b>${TRIS[S.tri][0]}</b>${S.tri !== "categorie" ? `<span class="tri-x" data-act="tri-reset" aria-label="Revenir au tri par catégorie">${icone("x")}</span>` : ""}</button>
       <button class="chip ico entonnoir ${nf ? "on" : ""}" data-act="filtres" aria-label="Filtres">${icone("entonnoir")}${nf ? `<b>${nf}</b>` : ""}</button>
       <span class="barre-sep"></span>
       ${ico("fav", "star", "Favoris")}${ico("vege", "leaf", "Végé")}${ico("saison", "sun", "De saison")}${ico("avance", "box", "Lunchbox")}${ico("invites", "glass", "Invités")}</div>`;
-  $("#main").innerHTML = (estPC()
-    ? `<div class="pc-tete"><h1>${f.cats.length === 1 ? esc(f.cats[0]) : "Recettes"}</h1>${cherche}<span class="spacer"></span>
-      <button class="btn ${panneauOuvert ? "on" : ""}" data-act="panneau">${icone("cart")}Liste</button>
-      <button class="btn pri" data-act="nouvelle" id="fab-r">${icone("plus")}Recette</button></div>`
-    : `<div class="srow">${cherche}<button class="fab" data-act="nouvelle" id="fab-r" aria-label="Ajouter une recette">${icone("plus")}</button></div>`) + `
-    ${estPC() ? barre : `<div class="rec-fixe">${barre}<div class="cats" id="cats" role="group" aria-label="Catégories"></div></div>`}
+  $("#main").innerHTML = `<div class="srow">${cherche}<button class="fab" data-act="nouvelle" id="fab-r" aria-label="Ajouter une recette">${icone("plus")}</button></div>
+    <div class="rec-fixe">${barre}<div class="cats" id="cats" role="group" aria-label="Catégories"></div></div>
     <div id="liste"></div>`;
   majListe();
 }
@@ -2524,7 +2444,6 @@ function renderRecettes() {
 const TRIS = { categorie: ["Catégorie", "rows"], nom: ["Nom", "grid"], recentes: ["Récentes", "history"], temps: ["Temps", "clock"], maitrise: ["Maîtrise", "check"] };
 S.tri = TRIS[lireLocal("fx-tri", "categorie")] ? lireLocal("fx-tri", "categorie") : "categorie";
 S.regroupe = lireLocal("fx-regroupe", "1") === "1";
-S.replies = new Set((() => { try { return JSON.parse(lireLocal("fx-replies", "[]")); } catch (e) { return []; } })());
 function choisirTri(v) {
   S.tri = TRIS[v] ? v : "categorie"; ecrireLocal("fx-tri", S.tri); S.catOng = ""; vibrer("pas"); fermerTri(); renderRecettes(); hautListe();
 }
@@ -2604,6 +2523,7 @@ function ouvrirOrdreCats() {
 // Une famille = une seule ligne (« Burger · Bœuf, Végé, Poulet »), sur la 1re variante qui passe les filtres.
 // Les bases (sous-recettes) sont rangées à part, en bas.
 function majListe() {
+  if (estPC()) return S.sect === "astuces" ? majSect() : listePC();
   if (S.sect) return majSect();
   const l0 = filtrees(), familleDe = r => famToutes(r).filter(x => !x.luxe);   // une variante de luxe ne se montre pas ici
   const vues = new Set(), l = S.regroupe ? l0.filter(r => { const k = cleFamille(r); if (vues.has(k)) return false; vues.add(k); return true; }) : l0;
@@ -2618,15 +2538,7 @@ function majListe() {
       <span class="nm ${fam.length > 1 ? "fam" : ""}"><span class="n1">${esc(nomDe(r))}</span>${fam.length > 1 ? `<small>${fam.map(x => esc(x.variante || x.nom)).join(" · ")}</small>` : ""}</span>
       <span class="ri">${fam.length > 1 ? `<span class="t acc nbv">${fam.length} variantes</span>` : ""}${estBase(r) ? `<span class="t fav">Base</span>` : ""}${estAssemble(r) ? `<span class="t acc">Assemblé</span>` : ""}${icones(r)}</span></button>`;
   };
-  // PC : cartes en grille (même contenu, rangé en hauteur)
-  const carte = r => {
-    const fam = S.regroupe ? familleDe(r) : [r];
-    const mt = fam.length > 1 ? fam.map(x => x.variante || x.nom).join(" · ") : [r.categorie, r.preparation].filter(Boolean).join(" · ");
-    return `<button class="carte-r" ${attrs(r)} data-k="${esc(S.regroupe ? cleFamille(r) : r.id)}"><span class="ph">${dishImg(r, 48)}</span>
-      <span class="nm">${esc(nomDe(r))}</span><span class="mt">${esc(mt)}</span>
-      <span class="ri">${estBase(r) ? `<span class="t fav">Base</span>` : ""}${estAssemble(r) ? `<span class="t acc">Assemblé</span>` : ""}${icones(r)}</span></button>`;
-  };
-  const bloc = estPC() ? a => `<div class="grille-r">${a.map(carte).join("")}</div>` : a => `<div class="grp-l">${a.map(ligne).join("")}</div>`;
+  const bloc = a => `<div class="grp-l">${a.map(ligne).join("")}</div>`;
   const catDe = r => r.categorie || "Sans catégorie", presentes = new Set(l.map(catDe)), cats = ordreCategories().filter(c => presentes.has(c));
   if (S.catOng && !presentes.has(S.catOng)) S.catOng = "";
   // tri
@@ -2639,31 +2551,26 @@ function majListe() {
   else if (S.tri === "categorie") {
     html = cats.map(c => {
       const g = l.filter(r => catDe(r) === c).sort((a, b) => nomDe(a).localeCompare(nomDe(b), "fr"));
-      if (!estPC()) return `<section class="sec-r" data-cat-s="${esc(c)}"><h2>${esc(c)}</h2>${bloc(g)}</section>`;
-      const replie = S.replies.has(c);
-      return `<button class="grp ${replie ? "replie" : ""}" data-grp="${esc(c)}" aria-expanded="${!replie}"><i></i><span>${esc(c)}</span>${icone("down")}</button>${replie ? "" : `<div class="grp-l">${bloc(g)}</div>`}`;
+      return `<section class="sec-r" data-cat-s="${esc(c)}"><h2>${esc(c)}</h2>${bloc(g)}</section>`;
     }).join("");
   } else {
-    const lc = !estPC() && S.catOng ? l.filter(r => catDe(r) === S.catOng) : l;
+    const lc = S.catOng ? l.filter(r => catDe(r) === S.catOng) : l;
     const plats = lc.filter(r => !estBase(r)).sort(tri), bases = lc.filter(estBase).sort(tri);
     html = (plats.length ? bloc(plats) : "") + (bases.length ? `<div class="sec-t"><h3>Bases (sous-recettes)</h3></div>` + bloc(bases) : "");
   }
   const el = $("#liste"); el.innerHTML = html;
-  if (!estPC()) {
-    el.className = "v-" + vueListe();
-    // Liste longue : un peu de vide à la fin, pour que la dernière catégorie puisse remonter jusqu'en haut
-    if (el.offsetHeight > innerHeight) el.classList.add("longue");
-    majCats(cats, S.tri !== "categorie");
-  } else el.className = "";
+  el.className = "v-" + vueListe();
+  // Liste longue : un peu de vide à la fin, pour que la dernière catégorie puisse remonter jusqu'en haut
+  if (el.offsetHeight > innerHeight) el.classList.add("longue");
+  majCats(cats, S.tri !== "categorie");
   // recherche sans résultat : le + devient « + Tajine » et ouvre le formulaire avec ce nom
   const fab = $("#fab-r"), q = S.f.q.trim();
-  if (fab && !estPC()) {
+  if (fab) {
     // + : formulaire vide, ou déjà rempli avec ce qui est tapé dans la recherche
     const cree = !l.length && q;
     fab.classList.toggle("large", !!cree); fab.dataset.act = q ? "nouvelle-q" : "nouvelle";
     fab.innerHTML = icone("plus") + (cree ? `<span>${esc(q.replace(/^./, c => c.toUpperCase()))}</span>` : "");
   }
-  majCadre();
 }
 // Une famille regroupée dans la liste : on choisit la variante à ouvrir
 function ouvrirChoixVariante(cle) {
@@ -2721,6 +2628,7 @@ const ligneSource = r => !r.source ? "" : livreDe(r.source)
   : `<div class="source">${icone("book")}<span>${texteSource(r)}</span></div>`;
 
 function ouvrirLivres() {
+  if (livresPC()) return;
   ["recette", "archive"].forEach(k => delete $("#modal").dataset[k]);
   const l = livres();
   $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Mes livres">
@@ -2777,7 +2685,7 @@ function supprimerLivre() {
   const t = $("#modal").livre, avant = S.prefs.livres || [];
   S.prefs.livres = avant.filter(x => x !== t); sauverPrefs(); vibrer("retire");
   ouvrirLivres();
-  toast("Livre supprimé", () => { S.prefs.livres = [...(S.prefs.livres || []).filter(x => x !== t), t]; sauverPrefs(); if ($(".fiche[aria-label='Mes livres']")) sansAnim(ouvrirLivres); });
+  toast("Livre supprimé", () => { S.prefs.livres = [...(S.prefs.livres || []).filter(x => x !== t), t]; sauverPrefs(); if ($(".fiche[aria-label='Mes livres']")) sansAnim(ouvrirLivres); else livresPC(); });
 }
 
 /* Lignes déroulantes : une case pour filtrer + une liste, dépliées sur place (un seul « .lrd » par fenêtre) */
@@ -2900,14 +2808,16 @@ function ouvrirFiche(id) {
       return `<li class="base-l ${dans} ${ouvert ? "ouvert" : ""}"><button class="base-hd" data-deplier="${esc(b.id)}" aria-expanded="${!!ouvert}">${icone("book")}<span>${esc(b.nom)}<small>${estBase(b) ? "sous-recette" : "plat"}</small></span>${icone("right", "chev")}</button>
         ${ouvert ? `<div class="base-in">${ingsSeuls(b).map(x => `<span>${imgIng(x, 16)}${esc(x)}</span>`).join("")}<button class="lien-btn" data-fiche="${esc(b.id)}">Ouvrir la recette ${icone("right")}</button></div>` : ""}</li>`;
     }
-    const propre = communs && !communs.includes(t);
-    const txt = esc(sansOpt(t)).replace(/\s+ou\s+/i, ' <i class="ou">ou</i> ');
-    return `<li class="${propre ? "propre" : ""} ${dans} ${estOptionnel(t) ? "opt" : ""}">${imgIng(t, 18)}<span>${txt}</span></li>`;
+    const propre = communs && !communs.includes(t), pc = estPC() && couperIng(t, echelle(r));
+    const txt = esc(pc ? pc.nom : sansOpt(t)).replace(/\s+ou\s+/i, ' <i class="ou">ou</i> ');
+    return `<li class="${propre ? "propre" : ""} ${dans} ${estOptionnel(t) ? "opt" : ""}">${imgIng(t, pc ? 22 : 18)}<span>${txt}</span>${pc && pc.q ? `<b class="q">${esc(pc.q)}</b>` : ""}</li>`;
   }).join("");
   const etapes = etapesDe(r).length, btnCuis = `<button class="btn fi-cuis" data-act="cuisiner">${icone("fire")}Cuisiner</button>`;
   const utilisee = estBase(r) ? S.recettes.filter(x => (x.ingredients || []).some(t => norm(nomCrochets(t) || "") === norm(r.nom))) : [];
+  const avant = estPC() && $("#modal").dataset.recette === id && $("#modal .fr-pc .pc-corps"), y = avant ? avant.scrollTop : 0;
   ["form", "rep", "choix", "filtres", "vc", "asm"].forEach(k => delete $("#modal").dataset[k]);
   $("#modal").dataset.recette = id;
+  if (estPC()) { $("#modal").innerHTML = fichePC(r, { fam, ings, communs, utilisee }); $("#modal .pc-corps").scrollTop = y; return majCadre(); }
   $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche fr" role="dialog" aria-label="${esc(r.nom)}">
     <div class="fi-hd"><button type="button" class="bqf-ic fi-ic" data-act="rec-icone" aria-label="Changer l'icône">${dishImg(r, 44)}<span class="crayon">${icone("pen")}</span></button><div class="txt"><h2>${esc(r.nom)}</h2>
       ${fam.length > 1 ? `<button class="fi-var" data-act="var-menu" aria-label="Variante : changer">${icone("branche")}<span class="fv-t"><b>${esc(r.famille)}</b> ·</span><b class="v">${esc(r.variante || r.nom)}${icone("down")}</b></button>` : ""}</div>
@@ -3324,6 +3234,13 @@ function ouvrirFormulaire(brouillon, titre) {
   const m = $("#modal");
   m.dataset.form = "1";
   if (r.id) m.dataset.recette = r.id; else delete m.dataset.recette;
+  if (estPC()) {
+    m.innerHTML = formPC(r, titre); m.brouillon = r;
+    brancherFormPC(); majSource(); majCadre();
+    m.depart = JSON.stringify(lireFormulaire());
+    if (!r.id) $(r.nom ? "#f-ings-t" : "#f-nom").focus();
+    return;
+  }
   // En-tête et pied fixes, seul le milieu défile
   m.innerHTML = `<div class="voile"><div class="fiche form fo" role="dialog" aria-label="${titre}">
     <div class="fo-hd"><button type="button" class="fo-plat bqf-ic fi-ic" data-act="form-icone" aria-label="Changer l'icône">${imgForm(r)}<span class="crayon">${icone("pen")}</span></button>
@@ -3471,7 +3388,7 @@ function lireFormulaire() {
     if (on) r[g.dataset.niv] = +on.dataset.v; else delete r[g.dataset.niv];
   });
   r.portions = +$("#f-portions").textContent || 2;
-  const ings = [...document.querySelectorAll("#f-ings > .li")].map(li => {
+  const ings = estPC() ? lireIngsPC() : [...document.querySelectorAll("#f-ings > .li")].map(li => {
     const v = li.querySelector("input").value.trim();
     return li.classList.contains("sect") ? (v ? "# " + v : "") : v;
   }).filter(Boolean);
@@ -3485,14 +3402,14 @@ function lireFormulaire() {
   if (lien) r.lien = lien; else delete r.lien;
   if (notes) r.notes = notes; else delete r.notes;
   lireSource(r);
-  const et = lireEtapes();
+  const et = estPC() ? lireEtapesPC() : lireEtapes();
   if (et.length) r.etapes = et; else delete r.etapes;
   return r;
 }
 
 // Recette sans ingrédient ou nom déjà pris : on prévient, et un 2e appui sur Enregistrer (dans les 8 s) confirme
 let aConfirmer = null;
-function enregistrer() {
+function enregistrer(suite) {   // suite = PC, « Enregistrer et suivante »
   const r = lireFormulaire();
   if (!r.nom) { toast("Il faut un nom"); $("#f-nom").focus(); return; }
   const doute = S.recettes.some(x => x.id !== r.id && norm(x.nom) === norm(r.nom)) ? "Ce nom existe déjà"
@@ -3527,14 +3444,14 @@ function enregistrer() {
   iconeForm = undefined;
   vibrer("ajout");
   render();
-  ouvrirFiche(r.id);
+  if (suite === true) ouvrirFormulaire(Object.assign(vierge(), { categorie: r.categorie || "" }, r.luxe ? { luxe: true } : {}), "Nouvelle recette");
+  else ouvrirFiche(r.id);
   toast("Enregistré");
 }
 
-function nouvelle(nom = "") {
-  ouvrirFormulaire({ nom, categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, portions: 2, ingredients: [], ingredientsSource: "app" }, "Nouvelle recette");
-}
-const nouvelleLuxe = () => ouvrirFormulaire({ nom: "", categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, luxe: true, portions: 2, ingredients: [], ingredientsSource: "app" }, "Nouvelle recette");
+const vierge = (nom = "") => ({ nom, categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, portions: 2, ingredients: [], ingredientsSource: "app" });
+function nouvelle(nom = "") { ouvrirFormulaire(vierge(nom), "Nouvelle recette"); }
+const nouvelleLuxe = (nom = "") => ouvrirFormulaire(Object.assign(vierge(nom), { luxe: true }), "Nouvelle recette");
 function modifier() {
   const r = S.recettes.find(x => x.id === $("#modal").dataset.recette);
   if (r) ouvrirFormulaire(JSON.parse(JSON.stringify(r)), "Modifier");
@@ -3658,25 +3575,26 @@ const MAX_PHOTOS = 5;
 const idPhoto = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 function ouvrirSect(k) {
+  if (estPC()) return allerPC(k);
   if (S.bq.ouvert) fermerBanque();
   S.sect = k; S.qs = "";
-  if (!estPC() && S.onglet !== "recettes") { S.onglet = "recettes"; ecrireLocal("fx-onglet", "recettes"); }
+  if (S.onglet !== "recettes") { S.onglet = "recettes"; ecrireLocal("fx-onglet", "recettes"); }
   render(); window.scrollTo(0, 0); $("#main").scrollTop = 0;
 }
-function fermerSect() { S.sect = null; render(); window.scrollTo(0, 0); }
+function fermerSect() { if (estPC()) return allerPC("recettes"); S.sect = null; render(); window.scrollTo(0, 0); }
 const TITRES_SECT = { luxe: "Recettes de luxe", tester: "À tester", astuces: "Astuces" };
 function renderSect() {
+  if (estPC() && S.sect !== "astuces") return listePC();
   const ast = S.sect === "astuces";
   const plus = { luxe: ["nouvelle-luxe", "Ajouter une recette de luxe"], tester: ["test-nouveau", "Ajouter une recette à tester"], astuces: ["ast-nouveau", "Ajouter une astuce"] }[S.sect];
   const cherche = `<label class="cherche">${icone("search")}<input id="q-sect" type="search" placeholder="Chercher…" value="${esc(S.qs)}" autocomplete="off" enterkeyhint="search"></label>`;
   $("#main").innerHTML = (estPC()
-    ? `<div class="pc-tete"><h1>${TITRES_SECT[S.sect]}</h1>${cherche}<span class="spacer"></span>
-      <button class="btn ${panneauOuvert ? "on" : ""}" data-act="panneau">${icone("cart")}Liste</button>
-      <button class="btn pri" data-act="${plus[0]}">${icone("plus")}${ast ? "Astuce" : "Recette"}</button></div>`
+    ? `<div class="pc-tete"><h1>${TITRES_SECT[S.sect]}</h1>${cherche}<span class="sp"></span><button class="btn pri" data-act="${plus[0]}">${icone("plus")}Ajouter</button></div>`
     : `<div class="srow">${cherche}<button class="fab" data-act="${plus[0]}" aria-label="${plus[1]}">${icone("plus")}</button></div>`) + (ast ? `<div class="ast-f" id="ast-f"></div>` : "") + `<div id="liste" class="l-${S.sect}"></div>`;
   majSect();
 }
 function majSect() {
+  if (estPC() && S.sect !== "astuces") return listePC();
   const q = norm(S.qs.trim()), el = $("#liste"); if (!el) return;
   if (S.sect === "luxe") {
     el.innerHTML = S.recettes.filter(r => r.luxe && (!q || norm([r.nom, r.famille, ingsSeuls(r).join(" ")].join(" ")).includes(q))).sort(parNom).map(r =>
@@ -4887,7 +4805,7 @@ function confirmerImport(el) {
 const ORDRE_ONGLETS = ["courses", "recettes", "menu"];
 // Change d'onglet : la page part d'un côté et la nouvelle arrive de l'autre (depuisX = où le doigt l'avait laissée)
 function changerOnglet(tab, depuisX = 0) {
-  if (estPC()) return tab === "recettes" ? render() : montrerPanneau(tab);
+  if (estPC()) return allerPC(tab === "recettes" ? tab : "menu");
   const avant = S.onglet;
   if (!S.pret) { S.onglet = tab; ecrireLocal("fx-onglet", tab); return; }
   if (tab === avant && S.sect) return fermerSect();
@@ -5121,6 +5039,7 @@ document.addEventListener("click", e => {
   // après un appui long, le clic qui suit ne compte pas
   const lg = t.closest && t.closest("[data-long]");
   if (lg) { delete lg.dataset.long; e.preventDefault(); return; }
+  if (estPC() && t.closest && clicPC(t, e)) return;
   // Étapes : minuteur, onglets de la fiche, détail qui se déplie
   const minu = t.closest && t.closest("[data-minu]");
   if (minu) { const li = minu.closest(".et"); lancerMinuteur(+minu.dataset.minu, li ? "Étape " + (+li.dataset.etape + 1) : ""); return; }
@@ -5143,34 +5062,7 @@ document.addEventListener("click", e => {
   if ($("#var-menu") && !$("#var-menu").hidden && !t.closest("#var-menu") && !t.closest("[data-act='var-menu']")) $("#var-menu").hidden = true;
   if (clicLd(t)) return;
   if (clicCompleter(t)) return;
-  // PC : le formulaire reste ouvert à côté de la grille ; on ne le remplace pas par mégarde
-  if (estPC() && $("#modal").dataset.form && !t.closest("#modal")
-    && t.closest("[data-fiche], [data-act='pc-menu'], [data-act='pc-courses'], [data-act='pc-luxe'], [data-act='pc-tester'], [data-act='nouvelle-luxe'], [data-act='test-nouveau'], [data-act='pc-astuces'], [data-act='ast-nouveau'], [data-ast], [data-test], [data-act='panneau'], [data-act='banque'], [data-act='reglages'], [data-act='nouvelle'], [data-ponglet]")) {
-    return toast("Enregistre ou annule d’abord la recette");
-  }
   if (clicTests(t) || clicAstuces(t) || clicCourses(t)) return;
-  const cat = t.closest("[data-cat]");
-  if (cat) {
-    if (S.bq.ouvert) fermerBanque();
-    const c = cat.dataset.cat;
-    if (S.sect) { S.sect = null; S.f.cats = []; }
-    S.f.cats = S.f.cats.length === 1 && S.f.cats[0] === c ? [] : [c];
-    $("#main").scrollTop = 0; renderRecettes(); renderCote(); return;
-  }
-  const po = t.closest("[data-ponglet]");
-  if (po) return montrerPanneau(po.dataset.ponglet);
-  const pcAct = t.closest("[data-act^='pc-'], [data-act='panneau'], [data-act='p-fermer']");
-  if (pcAct) {
-    const a = pcAct.dataset.act;
-    if (a === "pc-recettes") { if (S.bq.ouvert) fermerBanque(); S.f.cats = []; S.sect = null; return render(); }
-    if (a === "pc-luxe") return ouvrirSect("luxe");
-    if (a === "pc-tester") return ouvrirSect("tester");
-    if (a === "pc-astuces") return ouvrirSect("astuces");
-    if (a === "pc-menu") return montrerPanneau("menu");
-    if (a === "pc-courses") return montrerPanneau("courses");
-    if (a === "p-fermer") return montrerPanneau(null, false);
-    if (a === "panneau") return montrerPanneau(null, !panneauOuvert || $("#modal").classList.contains("lateral"));
-  }
   const onglet = t.closest("#tabs button");
   if (onglet) return changerOnglet(onglet.dataset.tab);
   const dep = t.closest("[data-deplier]");
@@ -5199,8 +5091,6 @@ document.addEventListener("click", e => {
     const k = ffv.dataset.ffv, v = NIV_F[k] ? +ffv.dataset.v : ffv.dataset.v, l = S.f[k] = S.f[k] || [], i = l.indexOf(v);
     i >= 0 ? l.splice(i, 1) : l.push(v); vibrer(i >= 0 ? "decoche" : "pas"); renderRecettes(); return ouvrirFiltres();
   }
-  const grp = t.closest("[data-grp]");
-  if (grp) { const c = grp.dataset.grp; S.replies.has(c) ? S.replies.delete(c) : S.replies.add(c); ecrireLocal("fx-replies", JSON.stringify([...S.replies])); vibrer("pas"); return majListe(); }
   const fc = t.closest("[data-filtre-case]");
   if (fc) { const l = S.f[fc.dataset.filtreCase], v = fc.dataset.v, i = l.indexOf(v); i >= 0 ? l.splice(i, 1) : l.push(v); vibrer("pas"); renderRecettes(); return ouvrirFiltres(); }
   const rf = t.closest("[data-retire-f]");
@@ -5552,7 +5442,7 @@ const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
 const magOuvert = () => !estPC() && S.onglet === "courses" && enMagasin();   // Retour ramène de En magasin à Préparer
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || ouvertPC() || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -5563,6 +5453,7 @@ function fermerDessus() {
   // petits menus d'abord (tri, appui long, ⋯, variantes, listes du formulaire)
   if (atelierOuvert()) return fermerAtelier();
   if ($("#vue-photo")) return fermerVue();
+  if (fermerDessusPC(true)) return;
   if ($("#ic-pop")) return fermerIconesIng();
   if ($("#menu-tri")) return fermerTri();
   if (S.bulle) return fermerBulle();
@@ -5585,6 +5476,7 @@ function fermerDessus() {
   }
   if ($("#cp-ecran")) return fermerCompleter();
   if (S.bq.ouvert) return retourBanque();
+  if (fermerDessusPC(false)) return;
   if (S.sect && (estPC() || S.onglet === "recettes")) return fermerSect();
   if (magOuvert()) return allerMagasin(false);
 }
@@ -5620,7 +5512,7 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
   const occupe = () => {
     const a = document.activeElement;
     return !!$("#modal").innerHTML || S.bq.ouvert || !!$(".ni-ecran") || !!$("#cp-ecran")
-      || !!(a && (a.matches("input, textarea, select") || a.isContentEditable));
+      || !!(a && !(a.id === "q" && !a.value) && (a.matches("input, textarea, select") || a.isContentEditable));
   };
   const recharger = () => {
     if (dejaRecharge) return;
@@ -5634,6 +5526,13 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
 // Mode démo uniquement : accès pour les tests automatiques (préparer et vérifier un fichier Excel)
 if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lireAstuces, fusionAstuces, lireClasseur, lirePartage, editerTest, recette, tirerPlat, fusionRecettes: fusion, lireBanque, lireLivres, fusionBanque, banque, classeurRecettes, lireRecettes, fusion, render, candidats, articles, etatsCourses, effacerListe, restaurerArchive, ajouterALaListe, dejaPris, estMasque, menuEnCours, listeEnCours, repasListe, renderCourses };
 
+// Pour pc.js (import circulaire : il ne lit ces noms que dans ses fonctions)
+export { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette, courantes, testDe, titreTest, parNom, deSaison, estBase, estSection, ingsSeuls,
+  FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
+  render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, vierge, enregistrer,
+  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt };
+
+initPC(lireFormulaire);
 appliquerIcones();
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();
 

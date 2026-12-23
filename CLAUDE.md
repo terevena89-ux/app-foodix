@@ -1,6 +1,6 @@
 # Foodix — notes pour Claude
 
-Appli web (PWA) de recettes, menu de la semaine et liste de courses. Fichiers à la racine : `app.js` (tout le code de l'appli, découpé en parties numérotées), `style.css`, `pixel.js` (icônes), `index.html`, `sw.js` (cache : changer le numéro à chaque version), `CHANGELOG.md`.
+Appli web (PWA) de recettes, menu de la semaine et liste de courses. Fichiers à la racine : `app.js` (tout le code de l'appli, découpé en parties numérotées), `style.css`, `pc.js` + `pc.css` (version PC, 2.0.0), `pixel.js` (icônes), `index.html`, `sw.js` (cache : changer le numéro à chaque version), `CHANGELOG.md`.
 Tester sans compte : ajouter `?demo` à l'adresse (données gardées dans le navigateur).
 Catégories du propriétaire : Principal seul, Plat complet, Accompagnement, Mezzé / Apéro, Dessert…, Bases (sous-recettes).
 Méthode de travail demandée : montrer des exemples (captures du vrai écran) et poser des questions ; ne coder que quand il écrit « code ».
