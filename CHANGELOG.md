@@ -1,5 +1,12 @@
 # Foodix — journal des nouveautés
 
+## 2.1.1 — 2026-12-26
+- Cuisiner : les quantités suivent les portions du Menu.
+- Menu : bouton « Cuisiner » en touchant un plat. Avec un accompagnement, un onglet par recette ; les étapes cochées restent.
+- « C’est cuisiné » à la fin des étapes : coche le plat au Menu, avec « Annuler ».
+- Téléphone : Portions − / + dans la fiche. La fiche s'ouvre avec les portions du Menu ; ni la recette ni le Menu ne changent.
+- Quantités multipliées : « 2 boîtes de 400 g » change le nombre de boîtes, plus leur taille.
+
 ## 2.1.0 — 2026-12-26
 - Desserts et Cocktails ont leur section : absents des plats et du tirage au hasard, mais ajoutables au menu à la main. Une recette y va toute seule d'après sa catégorie (Dessert ou Cocktail).
 - Cocktails : avec ou sans alcool, alcool de base, verre et méthode dans la fiche. Filtres en haut de la section, dessin du verre choisi, quatre colonnes dans l'Excel.

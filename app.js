@@ -22,11 +22,11 @@ import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } fro
 import { norm, parseItem, keyOf, keyOfAncien, aisleOf, auPlacard, rayonMenage, aisleLabel, AISLES_FOOD, RAYONS_MENAGE, ICONES, fmtQty, ingImg, dishImg, MC, mcIng, mcPlat, mcCherche, PERSO, brut } from "./pixel.js";
 import { ouvrirAtelier, fermerAtelier, atelierOuvert } from "./atelier.js";
 // Version PC (2.0.0) : tout est dans pc.js / pc.css ; ici, seulement des aiguillages « estPC() »
-import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC, clicPC, ouvertPC, fermerDessusPC, fichePC, couperIng, echelle, formPC, brancherFormPC, lireIngsPC, lireEtapesPC, livresPC } from "./pc.js";
+import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC, clicPC, ouvertPC, fermerDessusPC, fichePC, couperIng, ingEchelle, echelle, portionsFiche, changerPortionsFiche, oublierPortions, formPC, brancherFormPC, lireIngsPC, lireEtapesPC, livresPC } from "./pc.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.1.0";
+const VERSION = "2.1.1";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -913,6 +913,11 @@ const infosRepas = (r, x) => { const s = accompsDe(x).map(recette).filter(Boolea
 
 // v1.8.2 : portions par plat (x.p) ; les anciens plats gardent le nombre de la liste (m.pers)
 const portionsDe = (m, x) => x.p || (m && m.pers) || 2;
+// Portions prévues au Menu pour une recette (plat ou accompagnement pas encore cuisiné), 0 si elle n’y est pas
+function portionsMenu(id) {
+  const m = menuEnCours(), x = m && m.repas.find(y => !y.fait && [y.id, ...accompsDe(y)].includes(id));
+  return x ? portionsDe(m, x) : 0;
+}
 // Ingrédients d'un seul plat, à ses portions
 const articlesPlat = (m, x) => articles(Object.assign({}, m, { ajouts: [], repas: [Object.assign({}, x, { fait: false, hors: false })] }));
 // État des courses d'un plat : « faites » = aucun de ses ingrédients n'attend encore dans la liste (à acheter ou à vérifier au placard)
@@ -942,7 +947,7 @@ function renderMenu() {
       <div class="mn-lg"><span>${icone("croises")}Portions</span><span class="pas"><button data-act="menu-pm" data-i="${i}" data-v="-1" aria-label="Moins de portions">−</button><b class="num">${p}</b><button data-act="menu-pm" data-i="${i}" data-v="1" aria-label="Plus de portions">+</button></span></div>
       ${x.fait ? "" : `<div class="mn-t">${icone("cart")}Courses</div><div class="mn-seg" role="radiogroup" aria-label="Courses">${seg}</div>
       <div class="mn-exp">${{ sans: "Ingrédients pas dans la liste", afaire: "Ingrédients dans la liste de courses", faites: "Tout est acheté" }[c]}</div>`}
-      <button class="lien-btn mn-voir" data-repas="${i}" data-src="l">Voir le plat${icone("right")}</button></div>` : "";
+      <div class="gros mn-act"><button class="btn" data-repas="${i}" data-src="l">Voir le plat</button>${x.fait ? "" : `<button class="btn fi-cuis" data-act="menu-cuis" data-i="${i}">${icone("fire")}Cuisiner</button>`}</div></div>` : "";
     return `<div class="mn-l ${o ? "o" : ""}"><div class="rp mn ${x.fait ? "fait" : ""}">
       <button class="rp-btn" data-act="menu-ouvrir" data-i="${i}" aria-expanded="${o}"><span class="mn-im">${dishImg(r, 34)}<span class="mn-bu">${icone("croises")}${p}</span></span>
         <span class="txt"><span class="nm">${esc(r.nom + (s ? ", " + s : ""))}</span><span class="mn-co ${c}">${icone(ICO_CO[c])}${mots ? MOTS_CO[c] : ""}</span></span></button>
@@ -1087,7 +1092,7 @@ function cocherFait(i) {
 function portionsPlat(i, d) {
   const m = menuEnCours(), x = m && m.repas[i]; if (!x) return;
   const p = Math.min(12, Math.max(1, portionsDe(m, x) + d)); if (p === x.p) return;
-  x.p = p; vibrer("pas"); ecrireMenu(m); renderMenu();
+  x.p = p; oublierPortions(); vibrer("pas"); ecrireMenu(m); renderMenu();
 }
 // Courses d'un plat : Sans (x.hors) / À faire / Faites. Faites et À faire passent par les coches de la liste,
 // en ajoutant ou retirant la part de CE plat (un ingrédient partagé garde la part des autres plats).
@@ -3383,10 +3388,10 @@ function ouvrirFiche(id) {
     if (b && !estBase(r)) {
       const ouvert = S.basesOuvertes && S.basesOuvertes.has(b.id);
       return `<li class="base-l ${dans} ${ouvert ? "ouvert" : ""}"><button class="base-hd" data-deplier="${esc(b.id)}" aria-expanded="${!!ouvert}">${icone("book")}<span>${esc(b.nom)}<small>${estBase(b) ? "sous-recette" : "plat"}</small></span>${icone("right", "chev")}</button>
-        ${ouvert ? `<div class="base-in">${ingsSeuls(b).map(x => `<span>${imgIng(x, 16)}${esc(x)}</span>`).join("")}<button class="lien-btn" data-fiche="${esc(b.id)}">Ouvrir la recette ${icone("right")}</button></div>` : ""}</li>`;
+        ${ouvert ? `<div class="base-in">${ingsSeuls(b).map(x => `<span>${imgIng(x, 16)}${esc(ingEchelle(x, estBase(b) ? echelle(r) : portionsFiche(r) / (b.portions || 2)))}</span>`).join("")}<button class="lien-btn" data-fiche="${esc(b.id)}">Ouvrir la recette ${icone("right")}</button></div>` : ""}</li>`;
     }
     const propre = communs && !communs.includes(t), pc = estPC() && couperIng(t, echelle(r));
-    const txt = esc(pc ? pc.nom : sansOpt(t)).replace(/\s+ou\s+/i, ' <i class="ou">ou</i> ');
+    const txt = esc(pc ? pc.nom : ingEchelle(t, echelle(r))).replace(/\s+ou\s+/i, ' <i class="ou">ou</i> ');
     return `<li class="${propre ? "propre" : ""} ${dans} ${estOptionnel(t) ? "opt" : ""}">${imgIng(t, pc ? 22 : 18)}<span>${txt}</span>${pc && pc.q ? `<b class="q">${esc(pc.q)}</b>` : ""}</li>`;
   }).join("");
   const etapes = etapesDe(r).length, btnCuis = `<button class="btn fi-cuis" data-act="cuisiner">${icone("fire")}Cuisiner</button>`;
@@ -3413,8 +3418,9 @@ function ouvrirFiche(id) {
     ${btnVerif(r)}
     ${utilisee.length ? `<p class="infos">Base (sous-recette) : elle sert dans ${utilisee.map(u => `<b>${esc(u.nom)}</b>`).join(", ")}. Jamais proposée dans le menu.</p>` : ""}
     ${nivs}
-    ${etapes ? `<div class="fi-ong seg" role="tablist"><button class="on" data-fi-ong="ing" role="tab">Ingrédients <i>pour ${r.portions || 2}</i></button><button data-fi-ong="et" role="tab">Étapes <i>${etapes}</i></button></div>` : ""}
-    <div class="fi-p" data-p="ing">${etapes ? "" : `<div class="h4">Ingrédients <i>pour ${r.portions || 2}${r.ingredientsSource === "suggestion" ? " · suggérés" : ""}</i></div>`}
+    ${etapes ? `<div class="fi-ong seg" role="tablist"><button class="on" data-fi-ong="ing" role="tab">Ingrédients</button><button data-fi-ong="et" role="tab">Étapes <i>${etapes}</i></button></div>` : ""}
+    <div class="fi-p" data-p="ing"><div class="h4 fi-port"><span>${etapes ? "Portions" : `Ingrédients${r.ingredientsSource === "suggestion" ? " <i>suggérés</i>" : ""}`}</span>
+        <span class="pas"><button data-act="fi-port" data-v="-1" aria-label="Moins de portions">−</button><b class="num" aria-label="Portions">${portionsFiche(r)}</b><button data-act="fi-port" data-v="1" aria-label="Plus de portions">+</button></span></div>
       ${communs ? `<div class="legende"><i></i>propre à « ${esc(r.variante || r.nom)} » · le reste est commun</div>` : ""}
       ${ings ? `<ul class="ings">${ings}</ul>` : `<div class="sub">Aucun ingrédient.</div>`}</div>
     ${etapes ? `<div class="fi-p" data-p="et" hidden>${listeEtapes(r)}</div>` : ""}
@@ -3495,16 +3501,17 @@ const iconeEtape = e => e.i === "-" ? null : e.i || devinerIcone(e.t);
 const ingEtape = (e, ings) => e.g === "-" ? null : e.g || devinerIng(ings, e.t);
 const pastilleEt = (ic, ing) => ic || ing ? `<span class="et-ic">${ic ? svgEt(ic) : ""}${ing ? `<span class="et-mini ${ic ? "" : "seul"}">${imgIng(ing, 16)}</span>` : ""}</span>` : "";
 // Étapes cochées (appui long) : pour la recette ouverte seulement, oubliées en fermant
-let etFaites = null;
-const etFaite = (rid, i) => !!etFaites && etFaites.rid === rid && etFaites.l.has(i);
+const etFaites = new Map();   // recette -> étapes (plusieurs recettes : onglets de Cuisiner)
+const etFaite = (rid, i) => etFaites.has(rid) && etFaites.get(rid).has(i);
 const listeEtapes = (r, gros) => `<ol class="etapes ${gros ? "gros" : ""}">${etapesDe(r).map((e, i) => `<li class="et ${etFaite(r.id, i) ? "fait" : ""} ${e.d ? "a-d" : ""}" data-etape="${i}">
   <span class="et-n">${i + 1}</span>${pastilleEt(iconeEtape(e), ingEtape(e, r.ingredients || []))}<div class="et-c"><div class="et-t">${avecMinuteurs(e.t)}</div>${e.d ? `<div class="et-d">${avecMinuteurs(e.d)}</div>` : ""}</div>${e.d ? icone("down", "et-chev") : ""}</li>`).join("")}</ol>`;
 function cocherEtape(li) {
   const rid = $("#modal").dataset.recette || $("#modal").dataset.cuis, i = +li.dataset.etape;
-  if (!etFaites || etFaites.rid !== rid) etFaites = { rid, l: new Set() };
-  etFaites.l.has(i) ? etFaites.l.delete(i) : etFaites.l.add(i);
-  li.classList.toggle("fait", etFaites.l.has(i));
-  vibrer(etFaites.l.has(i) ? "coche" : "decoche");
+  if (!etFaites.has(rid)) etFaites.set(rid, new Set());
+  const l = etFaites.get(rid);
+  l.has(i) ? l.delete(i) : l.add(i);
+  li.classList.toggle("fait", l.has(i));
+  vibrer(l.has(i) ? "coche" : "decoche");
 }
 
 // Écran « Cuisiner » : les étapes en gros, ingrédients repliés en haut ; l'écran du tel reste allumé
@@ -3518,17 +3525,62 @@ async function garderAllume(oui) {
 }
 // Le navigateur relâche le verrou quand on quitte l'appli : on le reprend au retour
 document.addEventListener("visibilitychange", () => { if ($("#modal").dataset.cuis) garderAllume(true); });
-function ouvrirCuisiner(id) {
-  const r = recette(id); if (!r) return;
+// cuis = { l: recettes (un onglet chacune), i: onglet, n: portions, choix, menu: ouvert depuis le Menu, id + pos: le plat du Menu, y: défilement par onglet }
+let cuis = null;
+// Plat assemblé ([Saumon]; [Riz]) sans étapes à lui : un onglet par plat
+const platsACuire = r => estAssemble(r) && !etapesDe(r).length ? ingsSeuls(r).map(sousRecette).filter(Boolean) : [r];
+function ouvrirCuisiner(id) { const r = recette(id); if (r) lancerCuisiner({ l: [r], n: portionsFiche(r), id }); }
+function cuisinerPlat(pos) {
+  const m = menuEnCours(), x = m && m.repas[pos]; if (!x) return;
+  const l = [...new Set([x.id, ...accompsDe(x)].map(recette).filter(Boolean).flatMap(platsACuire))];
+  if (l.length) lancerCuisiner({ l, n: portionsDe(m, x), choix: x.choix, id: x.id, pos, menu: true });
+}
+function lancerCuisiner(c) {
   const md = $("#modal");
   ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm", "art", "vc", "aj"].forEach(k => delete md.dataset[k]);
-  md.dataset.cuis = id;
-  md.innerHTML = `<div class="voile cuis-v"><div class="fiche cuis" role="dialog" aria-label="Cuisiner ${esc(r.nom)}">
-    <div class="fi-hd">${dishImg(r, 32)}<div class="txt"><h2>${esc(r.nom)}</h2></div><button class="ib" data-act="cuis-fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <details class="cuis-ings"><summary>${icone("carrot")}Ingrédients<small>pour ${r.portions || 2}</small>${icone("down", "chev")}</summary>
-      <ul class="ings">${ingsSeuls(r).map(t => `<li class="${estOptionnel(t) ? "opt" : ""}">${imgIng(t, 16)}<span>${esc(sansOpt(t))}</span></li>`).join("")}</ul></details>
-    <div class="cuis-corps">${listeEtapes(r, true)}</div></div></div>`;
-  garderAllume(true);
+  cuis = Object.assign({ i: 0, y: [] }, c);
+  majCuisiner(); garderAllume(true);
+}
+// Le plat du Menu qu'on cuisine : sa place peut avoir bougé (synchro) ; -1 = pas au Menu
+function placeCuis() {
+  const l = (menuEnCours() || {}).repas || [], va = x => x && !x.fait && x.id === cuis.id;
+  return va(l[cuis.pos]) ? cuis.pos : l.findIndex(va);
+}
+function ingsCuisiner(r) {
+  const ligne = (t, k, dans) => { const s = cuis.menu ? ingChoisi(t, cuis.choix) : t; return s ? `<li class="${dans} ${estOptionnel(t) ? "opt" : ""}">${imgIng(s, 16)}<span>${esc(ingEchelle(s, k))}</span></li>` : ""; };
+  const k = cuis.n / (r.portions || 2);
+  const base = t => { const b = sousRecette(t); return b !== r && b; }, l = ingsSeuls(r);
+  // sous-recettes à la fin : sinon les ingrédients du plat qui suivent sembleraient en faire partie
+  return l.filter(t => !base(t)).map(t => ligne(t, k, "")).join("")
+    + l.map(base).filter(Boolean).map(b => `<li class="sect-f">${esc(b.nom)}</li>` + ingsSeuls(b).map(x => ligne(x, estBase(b) ? k : cuis.n / (b.portions || 2), "dans")).join("")).join("");
+}
+function majCuisiner() {
+  const r = cuis.l[cuis.i], plat = recette(cuis.id) || r, et = etapesDe(r).length, ings = ingsCuisiner(r);
+  $("#modal").dataset.cuis = r.id;
+  $("#modal").innerHTML = `<div class="voile cuis-v"><div class="fiche cuis" role="dialog" aria-label="Cuisiner ${esc(plat.nom)}">
+    <div class="fi-hd">${dishImg(plat, 32)}<div class="txt"><h2>${esc(plat.nom)}</h2></div><button class="ib" data-act="cuis-fermer" aria-label="Fermer">${icone("x")}</button></div>
+    ${cuis.l.length > 1 ? `<div class="seg cuis-ong" role="tablist">${cuis.l.map((x, i) => `<button class="${i === cuis.i ? "on" : ""}" data-act="cuis-ong" data-i="${i}" role="tab" aria-selected="${i === cuis.i}"><span>${esc(x.nom)}</span></button>`).join("")}</div>` : ""}
+    ${ings ? `<details class="cuis-ings" ${et ? "" : "open"}><summary>${icone("carrot")}Ingrédients<small>pour ${cuis.n}</small>${icone("down", "chev")}</summary><ul class="ings">${ings}</ul></details>` : ""}
+    <div class="cuis-corps">${et ? listeEtapes(r, true) : `<div class="vide petit">Pas d’étapes dans cette recette.</div>${r.notes ? `<p class="notes">${esc(r.notes)}</p>` : ""}
+      ${/^https?:\/\//.test(r.lien || "") ? `<a class="lien" href="${esc(r.lien)}" target="_blank" rel="noopener">${icone("link")}Voir la recette en ligne</a>` : ""}`}
+      ${placeCuis() >= 0 ? `<button class="btn pri cuis-fin" data-act="cuis-fin">${icone("check")}C’est cuisiné</button>` : ""}</div></div></div>`;
+  $("#modal .cuis-corps").scrollTop = cuis.y[cuis.i] || 0;
+}
+function ongletCuisiner(i) {
+  if (i === cuis.i) return;
+  cuis.y[cuis.i] = $("#modal .cuis-corps").scrollTop; cuis.i = i; vibrer("pas");
+  sansAnim(majCuisiner);
+}
+function finirCuisiner() {
+  const i = placeCuis(), id = cuis.id, m = menuEnCours(); fermer(); if (i < 0) return;
+  const marquer = (k, v) => { const l = actuel(m).repas, j = l[k] && l[k].id === id && !!l[k].fait !== v ? k : l.findIndex(x => x.id === id && !!x.fait !== v); if (j < 0) return; l[j].fait = v; ecrireMenu(actuel(m)); render(); };
+  S.menuOuvert = null; vibrer("coche"); marquer(i, true);
+  if (!estPC() && S.onglet !== "menu") changerOnglet("menu");
+  toast(recette(id).nom + " : cuisiné", () => marquer(i, false));
+}
+function fermerCuisiner() {
+  if (cuis.menu) return fermer();
+  const id = cuis.id; delete $("#modal").dataset.cuis; garderAllume(false); ouvrirFiche(id); montrerOngletFiche("et");
 }
 function montrerOngletFiche(k) {
   document.querySelectorAll("#modal [data-fi-ong]").forEach(b => { b.classList.toggle("on", b.dataset.fiOng === k); b.setAttribute("aria-selected", b.dataset.fiOng === k); });
@@ -3537,7 +3589,7 @@ function montrerOngletFiche(k) {
 // Fermer : oublie les coches et rend la veille au tel (Cuisiner -> retour à la fiche, voir cuis-fermer)
 function finEtapes() {
   if ($("#modal").dataset.cuis) { delete $("#modal").dataset.cuis; garderAllume(false); }
-  etFaites = null;
+  etFaites.clear(); cuis = null; oublierPortions();
 }
 
 // Minuteurs : petites pastilles en haut de l'écran, au-dessus de tout ; plusieurs à la fois possibles.
@@ -6035,7 +6087,11 @@ document.addEventListener("click", e => {
     case "retirer": retirer(); break;
     case "au-menu": auMenu(); break;
     case "cuisiner": ouvrirCuisiner($("#modal").dataset.recette); break;
-    case "cuis-fermer": { const id = $("#modal").dataset.cuis; delete $("#modal").dataset.cuis; garderAllume(false); ouvrirFiche(id); montrerOngletFiche("et"); break; }
+    case "menu-cuis": cuisinerPlat(+el.dataset.i); break;
+    case "cuis-ong": ongletCuisiner(+el.dataset.i); break;
+    case "cuis-fin": finirCuisiner(); break;
+    case "cuis-fermer": fermerCuisiner(); break;
+    case "fi-port": { const r = recette($("#modal").dataset.recette), y = $("#modal .fiche").scrollTop; changerPortionsFiche(r, +el.dataset.v); vibrer("pas"); sansAnim(() => ouvrirFiche(r.id)); $("#modal .fiche").scrollTop = y; break; }
     case "etape-detail": { const li = el.closest(".le"), d = li.querySelector(".le-d"); d.hidden = false; el.hidden = true; d.focus(); break; }
     case "retirer-etape": el.closest(".le").remove(); vibrer("retire"); break;
     case "etape-ic": choixIcEtape(el.closest(".le")); break;
@@ -6370,7 +6426,7 @@ export { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
   render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, nouvelleSect, vierge, enregistrer,
   SECTS, sectionDe, nomCat, teinteSect, estCocktail, passeCk, htmlFiltresCk, htmlFoCk, majFoCk, TAGS_CK, TEINTES,
-  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif };
+  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif, portionsMenu };
 
 initPC(lireFormulaire);
 appliquerIcones();

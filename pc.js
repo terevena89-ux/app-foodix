@@ -7,7 +7,7 @@ import { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
   render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, nouvelleSect, vierge, enregistrer,
   SECTS, sectionDe, nomCat, teinteSect, estCocktail, passeCk, htmlFiltresCk, htmlFoCk, majFoCk, TAGS_CK, TEINTES,
-  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif } from "./app.js";
+  listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif, portionsMenu } from "./app.js";
 
 const P = { page: "", tiroir: false, choix: new Set(), dernier: null, glisse: null, tcol: null, port: null, vu: false, suite: false };
 const VUES = ["cartes", "lignes", "table"];
@@ -295,7 +295,14 @@ function bulleValeur(btn) {
 }
 
 /* ---------- 5. Fiche à côté ---------- */
-export const portionsFiche = id => P.port && P.port.id === id ? P.port.n : 0;
+// Portions affichées dans la fiche : réglées par − / + (P.port), sinon celles du Menu ; ne changent ni la recette ni le Menu
+const portionsDepart = r => portionsMenu(r.id) || r.portions || 2;
+export const portionsFiche = r => P.port && P.port.id === r.id ? P.port.n : portionsDepart(r);
+export const oublierPortions = () => { P.port = null; };
+export function changerPortionsFiche(r, d) {
+  const n = Math.min(24, Math.max(1, portionsFiche(r) + d));
+  P.port = n === portionsDepart(r) ? null : { id: r.id, n };
+}
 const FRAC = { "½": .5, "¼": .25, "¾": .75 };
 // Multiplie les nombres d'une quantité écrite (« 1 ½ », « 1/2 », « 2-3 », « 250 g »), sans les arrondis des courses
 const RE_NB = /\d+\s*[½¼¾]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?|[½¼¾]/g;
@@ -304,17 +311,29 @@ const multiplier = (t, k) => t.replace(RE_NB, m => {
   const v = (f ? (parseFloat(s) || 0) + FRAC[f[0]] : d.length > 1 ? (+d[1] ? d[0] / d[1] : +d[0]) : parseFloat(s.replace(",", "."))) * k;
   return (v >= 20 ? Math.round(v) : v >= 5 ? Math.round(v * 2) / 2 : Math.round(v * 100) / 100).toLocaleString("fr-FR", { useGrouping: false });
 });
+// Début d’une ligne : seul le compte change, pas la taille du paquet (« 2 boîtes de 400 g », « 1 boîte (400 g) »)
+const multiplierQte = (t, k) => { const i = t.search(/\(|\bde\s+\d/); return i > 0 ? multiplier(t.slice(0, i), k) + t.slice(i) : multiplier(t, k); };
+// Ligne entière à l’échelle k (téléphone, Cuisiner) ; « ou » : chaque choix qui a sa quantité
+export function ingEchelle(t, k = 1) {
+  const s = sansOpt(t); if (k === 1) return s;
+  const un = p => {
+    const it = parseItem(p); if (!it || it.qty == null) return p;
+    const j = p.toLowerCase().lastIndexOf(it.name.toLowerCase()), i = j > 0 ? j : p.match(/^[\d\s.,\/½¼¾-]*/)[0].length;
+    return multiplierQte(p.slice(0, i), k) + p.slice(i);
+  };
+  return s.split(/(\s+ou\s+)/i).map((p, i) => i % 2 ? p : un(p)).join("");
+}
 // « 250 g de pâtes » → nom « pâtes », quantité « 250 g » (le texte d'origine, pas la version arrondie de la liste de courses)
 export function couperIng(t, k = 1) {
   const s = sansOpt(t), it = parseItem(s); if (!it || it.qty == null) return { nom: s, q: "" };
   const i = s.toLowerCase().lastIndexOf(it.name.toLowerCase());
-  if (i <= 0 || i + it.name.length < s.length) return { nom: k === 1 ? s : multiplier(s.slice(0, i > 0 ? i : 0), k) + s.slice(i > 0 ? i : 0), q: "" };
+  if (i <= 0 || i + it.name.length < s.length) return { nom: ingEchelle(s, k), q: "" };
   const q = s.slice(0, i).replace(/\s*(?:\bde|\bd['’])\s*$/i, "").trim();
-  return { nom: s.slice(i), q: k === 1 ? q : multiplier(q, k) };
+  return { nom: s.slice(i), q: k === 1 ? q : multiplierQte(q, k) };
 }
-export const echelle = r => { const n = portionsFiche(r.id); return n ? n / (r.portions || 2) : 1; };
+export const echelle = r => portionsFiche(r) / (r.portions || 2);
 export function fichePC(r, { fam, ings, communs, utilisee }) {
-  const et = etapesDe(r), n = portionsFiche(r.id) || r.portions || 2, tag = (c, ic, t) => `<span class="pt-${c}">${ic ? icone(ic) : ""}${esc(t)}</span>`;
+  const et = etapesDe(r), n = portionsFiche(r), tag = (c, ic, t) => `<span class="pt-${c}">${ic ? icone(ic) : ""}${esc(t)}</span>`;
   const tags = [r.categorie && tag("c", "", court(r.categorie)), ...ETIQUETTES.filter(([k]) => r[k]).map(([, i, t]) => tag("v", i, t)),
     /^(ete|hiver)$/.test(norm(r.saison)) && tag("s", norm(r.saison) === "ete" ? "sun" : "flocon", r.saison), ...TAGS_CK.map(k => estCocktail(r) && r[k] && tag("n", "", r[k])), r.origine && tag("o", "", r.origine), r.preparation && tag("p", "", r.preparation),
     r.temps && tag("n", "clock", NIVEAUX.temps[r.temps - 1]), r.difficulte && tag("n", "", NIVEAUX.difficulte[r.difficulte - 1]), r.prix && tag("n", "", NIVEAUX.prix[r.prix - 1]), r.maitrise && tag("n", "", NIVEAUX.maitrise[r.maitrise - 1])].filter(Boolean).join("");
@@ -506,7 +525,7 @@ export function clicPC(t, e) {
     case "lot-x": P.choix.clear(); listePC(); break;
     case "lot-menu": lotAuMenu([...P.choix]); break;
     case "lot-cat": bulleChoix(b, catsChoix().map(c => ({ c, h: esc(court(c)) })), o => deposer(o.c, { ids: [...P.choix] })); break;
-    case "port": { const id = $("#modal").dataset.recette, r = recette(id), n = Math.min(24, Math.max(1, (portionsFiche(id) || r.portions || 2) + +v)); P.port = n === (r.portions || 2) ? null : { id, n }; const y = $("#modal .pc-corps").scrollTop; ouvrirFiche(id); $("#modal .pc-corps").scrollTop = y; break; }
+    case "port": { const id = $("#modal").dataset.recette; changerPortionsFiche(recette(id), +v); const y = $("#modal .pc-corps").scrollTop; ouvrirFiche(id); $("#modal .pc-corps").scrollTop = y; break; }
     case "f-cat": S.fo.v.categorie = S.fo.v.categorie === v ? "" : v; majCats(); break;
     case "f-cat-plus": bulle(b, `<input class="saisie" placeholder="Nouvelle catégorie" aria-label="Nouvelle catégorie"><button class="btn pri" data-ok="1">OK</button>`, x => {
       if (!x.closest("[data-ok]")) return; const n = $("#pc-pop input").value.trim().replace(/\s+/g, " "); fermerPop(); if (n) { S.fo.v.categorie = catsChoix().find(c => norm(c) === norm(n)) || n; majCats(); } }, "ligne"); $("#pc-pop input")?.focus(); break;
