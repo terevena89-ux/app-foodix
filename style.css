@@ -331,7 +331,17 @@ input.chip.autre { border-style: solid; color: var(--encre); outline: none; widt
 /* Icônes à vérifier (2.0.5) : avant -> après ; la case encadrée est celle affichée */
 .icv-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .icv-t .btn { height: 36px; font-size: 13px; }
 .icv-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 6px; }
-.icv { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 4px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); font: inherit; color: var(--encre); }
+.icv { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); overflow: hidden; }
+.icv-b { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 4px; border: 0; background: none; font: inherit; color: var(--encre); }
+.icv-a { display: flex; border-top: 1px solid var(--trait); }
+.icv-a button { flex: 1; display: grid; place-items: center; height: 36px; padding: 0; border: 0; background: none; color: var(--discret); } .icv-a button + button { border-left: 1px solid var(--trait); }
+.icv-a .ic { width: 17px; height: 17px; } .icv-a .oui { color: var(--accent); } .icv-a .non { color: var(--danger); } .icv-a .on, .icv-dr.on { color: var(--ambre); }
+#icv-haut .seg .ic { width: 15px; height: 15px; vertical-align: -2px; }
+/* souris : barre par-dessus le nom, les deux icônes restent visibles */
+@media (hover: hover) and (pointer: fine) {
+  .icv-a { position: absolute; inset: auto 0 0; background: var(--carte); opacity: 0; } .icv:hover .icv-a, .icv:focus-within .icv-a { opacity: 1; }
+  .icv-a button { height: 30px; } .icv-a button:hover { background: var(--creux); }
+}
 .icv.main { border-color: var(--ambre); background: var(--ambre-doux); }
 .icv-d { display: flex; align-items: center; gap: 1px; } .icv-d > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; opacity: .55; } .icv-d > .ici { opacity: 1; background: var(--accent-doux); }
 .icv-d > .ic { width: 12px; height: 12px; color: var(--discret); }

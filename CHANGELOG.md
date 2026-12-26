@@ -1,5 +1,9 @@
 # Foodix — journal des nouveautés
 
+## 2.1.3 — 2026-12-26
+- Icônes à vérifier : un clic suffit. Coche = la nouvelle, croix = l'ancienne (ou la tienne). Sur PC, les boutons apparaissent au passage de la souris ; sur téléphone, ils sont sous chaque icône.
+- Drapeau : met l'icône de côté, dans son propre onglet. « Valider » un rayon n'y touche pas.
+
 ## 2.1.2 — 2026-12-26
 - Import Excel : un fichier exporté sur un autre appareil est reconnu, même si l'écran a un peu changé les couleurs des icônes. Avant, ces icônes devenaient des choix à la main.
 - Export Excel : les icônes ont maintenant les mêmes couleurs sur tous les appareils.

@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.1.2";
+const VERSION = "2.1.3";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -2595,7 +2595,8 @@ function importerPaquetIc(p) {
 }
 
 let icvOnglet = "";
-const ONGLETS_ICV = [["ing", "Ingrédients"], ["men", "Ménagers"], ["rec", "Recettes"]];
+const ONGLETS_ICV = [["ing", "Ingrédients"], ["men", "Ménagers"], ["rec", "Recettes"], ["rev", ""]];   // rev : drapeau « à revoir », sorties des autres onglets
+const ongletIcv = x => x.x.drapeau ? "rev" : x.onglet;
 function ouvrirIcv() {
   fermer(); fermerBanque(); icvOnglet = "";
   const ec = document.createElement("div");
@@ -2607,23 +2608,33 @@ function ouvrirIcv() {
 function fermerIcv() { const ec = $("#icv-ecran"); if (ec) ec.remove(); render(); }
 function majIcv() {
   const corps = $("#icv-corps"); if (!corps) return;
-  const tout = listeIc(), nb = o => tout.filter(x => x.onglet === o).length, haut = corps.scrollTop;
+  const tout = listeIc(), nb = o => tout.filter(x => ongletIcv(x) === o).length, haut = corps.scrollTop;
   if (!nb(icvOnglet)) icvOnglet = (ONGLETS_ICV.find(o => nb(o[0])) || ["ing"])[0];
-  $("#icv-haut").innerHTML = tout.length ? `<div class="seg bq-seg">${ONGLETS_ICV.map(([v, t]) => `<button class="${icvOnglet === v ? "on" : ""}" data-icv-ong="${v}" ${nb(v) ? "" : "disabled"}>${t} <span class="num">${nb(v) || ""}</span></button>`).join("")}</div>
+  $("#icv-haut").innerHTML = tout.length ? `<div class="seg bq-seg">${ONGLETS_ICV.map(([v, t]) => `<button class="${icvOnglet === v ? "on" : ""}" data-icv-ong="${v}" ${nb(v) ? "" : "disabled"} ${v === "rev" ? `aria-label="À revoir" title="À revoir"` : ""}>${v === "rev" ? icone("drapeau") : t} <span class="num">${nb(v) || ""}</span></button>`).join("")}</div>
     ${styleIcones() === "perso" ? "" : `<p class="sub icv-st">Cet appareil est en style Foodix : ces icônes se voient en style Perso.</p>`}` : "";
-  const l = tout.filter(x => x.onglet === icvOnglet).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-  const groupes = icvOnglet === "rec" ? [...new Set(l.map(x => x.groupe))].sort((a, b) => (a === "Sans catégorie") - (b === "Sans catégorie") || a.localeCompare(b, "fr")) : rayonsDe(icvOnglet === "men");
+  const rev = icvOnglet === "rev", l = tout.filter(x => ongletIcv(x) === icvOnglet).map(x => rev ? Object.assign(x, { groupe: x.onglet }) : x).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const groupes = rev ? ONGLETS_ICV.map(o => o[0]) : icvOnglet === "rec" ? [...new Set(l.map(x => x.groupe))].sort((a, b) => (a === "Sans catégorie") - (b === "Sans catégorie") || a.localeCompare(b, "fr")) : rayonsDe(icvOnglet === "men");
   corps.innerHTML = groupes.map(g => {
     const s = l.filter(x => x.groupe === g); if (!s.length) return "";
-    return `<div class="rayon"><h3 class="icv-t"><span>${esc(icvOnglet === "rec" ? g : libelleRayon(g))}</span><button type="button" class="btn" data-icv-ok="${esc(g)}">${icone("check")}Valider ${s.length > 1 ? "les " + s.length : ""}</button></h3>
-      <div class="icv-g">${s.map(x => `<button type="button" class="icv${x.x.main ? " main" : ""}" data-icv="${esc(x.k)}"><span class="icv-d"><span class="${x.x.main ? "ici" : ""}">${avantIc(x, 30)}</span>${icone("right")}<span class="${x.x.main ? "" : "ici"}">${x.dessin(x.x.vers, 30)}</span></span><span class="nm">${esc(x.nom)}</span></button>`).join("")}</div></div>`;
+    return `<div class="rayon"><h3 class="icv-t"><span>${esc(rev ? ONGLETS_ICV.find(o => o[0] === g)[1] : icvOnglet === "rec" ? g : libelleRayon(g))}</span>${rev ? "" : `<button type="button" class="btn" data-icv-ok="${esc(g)}">${icone("check")}Valider ${s.length > 1 ? "les " + s.length : ""}</button>`}</h3>
+      <div class="icv-g">${s.map(x => `<div class="icv${x.x.main ? " main" : ""}"><button type="button" class="icv-b" data-icv="${esc(x.k)}"><span class="icv-d"><span class="${x.x.main ? "ici" : ""}">${avantIc(x, 30)}</span>${icone("right")}<span class="${x.x.main ? "" : "ici"}">${x.dessin(x.x.vers, 30)}</span></span><span class="nm">${esc(x.nom)}</span></button>${barreIcv(x)}</div>`).join("")}</div></div>`;
   }).join("") || `<div class="cp-fin"><div class="cp-bravo">${icone("check")}</div><h3>Tout est vérifié !</h3></div>`;
   corps.scrollTop = haut;
+}
+// Un clic : croix = l'ancienne (ou la mienne), drapeau = à revoir, coche = la nouvelle
+const barreIcv = x => `<div class="icv-a">${[["non", "x", x.x.main ? "Garder la mienne" : "Garder l'ancienne"], ["rev", "drapeau", x.x.drapeau ? "Enlever le drapeau" : "À revoir"], ["oui", "check", "Prendre la nouvelle"]]
+  .map(([a, ic, t]) => `<button type="button" class="${a}${a === "rev" && x.x.drapeau ? " on" : ""}" data-icv-${a}="${esc(x.k)}" aria-label="${t}" title="${t}">${icone(ic)}</button>`).join("")}</div>`;
+function drapeauIcv(k) {
+  const x = S.ic[k]; if (!x) return majIcv();
+  // drapeau: false écrit en toutes lettres : en merge, un champ absent resterait à true sur le serveur
+  const poser = v => { if (S.ic[k]) noterIc({ [k]: Object.assign({}, S.ic[k], { drapeau: v }) }); majIcv(); }, v = !x.drapeau;
+  fermerIconesIng(); vibrer("pas"); poser(v);
+  toast(v ? "À revoir plus tard" : "Drapeau enlevé", () => poser(!v));
 }
 // Icône d'avant ; choisie à la main : celle d'aujourd'hui, atelier compris
 const avantIc = (x, px) => { const p = x.x.main && x.perso && PERSO[x.perso]; return p ? `<img class="px ${p.pixel ? "" : "lisse"}" src="${p.src}" width="${px}" height="${px}" alt="">` : x.dessin(x.x.de, px); };
 function validerIcv(g) {
-  const l = listeIc().filter(x => x.onglet === icvOnglet && x.groupe === g); if (!l.length) return;
+  const l = listeIc().filter(x => ongletIcv(x) === icvOnglet && x.groupe === g); if (!l.length) return;
   const retour = noterIc(Object.fromEntries(l.map(x => [x.k, null])));   // ce qui est affiché reste
   vibrer("coche"); majIcv();
   toast(l.length > 1 ? l.length + " icônes validées" : "1 icône validée", () => { retour(); majIcv(); });
@@ -2631,7 +2642,7 @@ function validerIcv(g) {
 function choisirIcv(k, tex) {
   const x = listeIc().find(y => y.k === k); fermerIconesIng(); if (!x) return majIcv();
   const mc = x.mc, atelier = x.perso && PERSO[x.perso];
-  const garde = tex === "avant" && x.x.main;   // la mienne : rien à changer
+  const garde = x.x.main ? tex === "avant" : tex === mc;   // déjà celle affichée : rien à changer
   if (!garde) {
     x.poser(tex === "avant" ? x.x.de : tex);
     if (atelier) effacerIcone(x.perso);   // sinon l'icône d'atelier resterait devant
@@ -2649,7 +2660,7 @@ function ouvrirChoixIcv(k) {
   const x = listeIc().find(y => y.k === k); if (!x) return majIcv();
   fermerIconesIng(); icvCle = k; texQ = ""; nommerTextures();
   const p = document.createElement("div"); p.id = "ic-pop"; p.className = "voile centre ic-pop";
-  p.innerHTML = `<div class="fiche petite icv-p" role="dialog" aria-label="${esc(x.nom)}"><div class="fi-hd"><h2 class="titre-r" style="flex:1">${esc(x.nom)}</h2><button type="button" class="ib" data-act="ic-fermer" aria-label="Fermer">${icone("x")}</button></div>
+  p.innerHTML = `<div class="fiche petite icv-p" role="dialog" aria-label="${esc(x.nom)}"><div class="fi-hd"><h2 class="titre-r" style="flex:1">${esc(x.nom)}</h2><button type="button" class="ib icv-dr${x.x.drapeau ? " on" : ""}" data-icv-rev="${esc(k)}" aria-label="À revoir" title="À revoir">${icone("drapeau")}</button><button type="button" class="ib" data-act="ic-fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="icv-2"><button type="button" data-icv-choix="avant">${avantIc(x, 56)}<b>${x.x.main ? "La mienne" : "L'ancienne"}</b></button><button type="button" data-icv-choix="${esc(x.x.vers)}">${x.dessin(x.x.vers, 56)}<b>La nouvelle</b></button></div>
     <span class="lbl">Une autre</span>${htmlChoixTex("icv-choix", "", "")}</div>`;
   document.body.appendChild(p);
@@ -2660,9 +2671,12 @@ function nommerTextures() {
   S.banque.forEach(b => { plus(b.mc, b.nom); (b.vars || []).forEach(v => plus(v.mc, ecrit(b, v))); });
   S.recettes.forEach(r => plus(r.mc, r.nom));
 }
+let icvClic = 0;
 function clicIcv(t) {
+  // Double-clic : la case suivante a déjà glissé sous la souris, elle serait validée aussi
+  if (t.closest && t.closest(".icv-a")) { const n = Date.now(); if (n - icvClic < 250) return true; icvClic = n; }
   const v = (k, f) => { const b = t.closest && t.closest(`[data-${k}]`); if (!b) return false; f(b.getAttribute("data-" + k)); return true; };
-  return v("icv-choix", tex => choisirIcv(icvCle, tex)) || v("icv-ok", validerIcv) || v("icv-ong", o => { icvOnglet = o; vibrer("pas"); majIcv(); $("#icv-corps").scrollTop = 0; }) || v("icv", ouvrirChoixIcv)
+  return v("icv-choix", tex => choisirIcv(icvCle, tex)) || v("icv-ok", validerIcv) || v("icv-non", k => choisirIcv(k, "avant")) || v("icv-oui", k => choisirIcv(k, (S.ic[k] || {}).vers)) || v("icv-rev", drapeauIcv) || v("icv-ong", o => { icvOnglet = o; vibrer("pas"); majIcv(); $("#icv-corps").scrollTop = 0; }) || v("icv", ouvrirChoixIcv)
     || v("va-mc", tex => { const l = varsDe(S.bq.detail), i = vaOuverte; if (!l[i]) return; if (tex) l[i].mc = tex; else delete l[i].mc; majEntree(S.bq.detail, { vars: l }); fermerIconesIng(); majBanque(); ouvrirVariete(i); });
 }
 function ouvrirIconeVar() {
