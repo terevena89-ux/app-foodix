@@ -1169,9 +1169,7 @@ body.pc #icv-ecran .bq-in { max-width: 1100px; }
 #hd-retour { margin-left: -12px; }
 .hd .titre { flex: 1; }
 [data-teinte="luxe"] { --c: var(--ambre); --cd: var(--ambre-doux); }
-.ml-r { display: flex; }
-.ml-r > button:first-child { flex: 1; }
-.menu-tri .ml-plus { width: 44px; justify-content: center; border-left: 1px solid var(--trait); border-radius: 0 9px 9px 0; }
+
 .vit { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; margin-bottom: 8px; border: 1px solid var(--trait); border-left: 4px solid var(--ambre); border-radius: 14px; background: var(--carte); text-align: left; }
 .vit .dish { background: var(--ambre-doux); border-radius: 12px; padding: 6px; }
 .vit .txt { flex: 1; min-width: 0; }
@@ -1514,5 +1512,29 @@ body.rec-on > header { position: static; }
 .ec-v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: anywhere; } .ec-v s { color: var(--discret); } .ec-v .ic { width: 13px; height: 13px; color: var(--discret); }
 .ec-ok { justify-content: center; }
 .ec-nv { flex: none; font-size: 12px; font-weight: 700; color: var(--bleu); }
-.bq-seg .pt::after, body.bq-averif #menu-long [data-act="banque"] span::after, body.bq-averif [data-pc="page"][data-v="banque"] span::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--fav); vertical-align: middle; }
-body.bq-averif .tabs [data-tab="recettes"]::after { content: ""; position: absolute; top: 9px; left: calc(50% + 11px); width: 7px; height: 7px; border-radius: 50%; background: var(--fav); }
+.bq-seg .pt::after, body.bq-averif #bulles [data-act="banque"] span::after, body.bq-averif [data-pc="page"][data-v="banque"] span::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--fav); vertical-align: middle; }
+body.bq-averif .tabs [data-tab="recettes"]::after { content: ""; position: absolute; top: 9px; left: calc(50% - 21px); width: 7px; height: 7px; border-radius: 50%; background: var(--fav); }
+
+/* ---------- Carnet : onglet, bulles, couleurs des sections (2.1.0) ---------- */
+.carnet { position: relative; display: block; width: 22px; height: 22px; } .carnet > .ic { display: block; }
+#ic-carnet { position: absolute; right: -10px; top: -6px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: var(--creux); }
+.tabs button.on #ic-carnet { background: var(--carte); }
+.tabs #ic-carnet .ic { width: 15px; height: 15px; stroke-width: 2.3; }
+.tabs [data-tab="recettes"] { touch-action: none; }
+#bulles { position: fixed; z-index: 3; inset: 0; max-width: 640px; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; animation: apparait .18s;
+  background: linear-gradient(to top, var(--fond) 36%, color-mix(in srgb, var(--fond) 62%, transparent) 54%, color-mix(in srgb, var(--fond) 25%, transparent)); }
+#bulles button { border: 0; background: none; padding: 0; font-weight: 800; white-space: nowrap; }
+#bulles .bu { position: absolute; bottom: calc(var(--y) + env(safe-area-inset-bottom, 0px)); width: 76px; margin-left: -38px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12.5px; animation: bulle .36s cubic-bezier(.25,1.35,.45,1) backwards; }
+@keyframes bulle { from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.2); } }
+#bulles i { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: var(--cd); box-shadow: 0 5px 14px rgb(0 0 0 / .18); transition: transform .15s; }
+#bulles i .ic { width: 26px; height: 26px; }
+#bulles .bu.on i, #bulles .bu.vise i { background: var(--c); color: var(--carte); }
+#bulles .bu.vise i { transform: scale(1.2); }
+#bulles .bu-pl { position: absolute; left: 89%; bottom: calc(133px + env(safe-area-inset-bottom, 0px)); width: 44px; height: 44px; margin-left: -1px; display: grid; place-items: center; animation: apparait .2s .2s backwards; }
+#bulles .bu-pl i { width: 28px; height: 28px; background: var(--c); color: var(--carte); box-shadow: 0 0 0 3px var(--fond); } #bulles .bu-pl .ic { width: 17px; height: 17px; stroke-width: 2.6; } #bulles .bu-pl.vise i { transform: scale(1.25); }
+.bu-li { position: absolute; left: 0; right: 0; bottom: calc(232px + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: center; gap: 8px; animation: apparait .25s .08s backwards; }
+#bulles .bu-li button { height: 40px; padding: 0 13px; display: flex; align-items: center; gap: 6px; border-radius: 999px; background: var(--carte); border: 1px solid var(--trait); box-shadow: 0 3px 10px rgb(0 0 0 / .12); font-size: 13.5px; }
+.bu-li .ic { width: 17px; height: 17px; color: var(--c, var(--accent)); } #bulles .bu-li .on, #bulles .bu-li .vise { background: var(--accent-doux); border-color: var(--accent); }
+.cs { display: flex; align-items: center; gap: 10px; min-height: 48px; } .cs + .cs { border-top: 1px solid var(--trait); }
+.cs > i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: var(--cd); flex: none; } .cs > span { flex: 1; min-width: 0; font-weight: 700; } .cs > div { display: flex; }
+.cs button { width: 32px; height: 40px; border: 0; background: none; padding: 0; display: grid; place-items: center; } .cs button::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: var(--c); } .cs button.on::before { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--c); }

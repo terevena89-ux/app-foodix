@@ -89,3 +89,4 @@ body.pc .bq-barre { flex-direction: row; align-items: center; gap: 14px; padding
 body.pc #bq-onglets { flex-direction: row; } body.pc .bq-seg button { flex: none; }
 body.pc .ast-f { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 8px; } body.pc .ast-f button { flex: none; width: auto; height: 30px; padding: 0 13px; }
 .fo-pc .pc-ti > * { flex: none; } .fo-pc .pc-ti > .sp { flex: 1; } .fo-pc .pc-ti .lien-btn { white-space: nowrap; }
+.pc-ck { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; } #pc-ong > [data-teinte] .ic, #cote > [data-teinte] .ic { color: var(--c); }

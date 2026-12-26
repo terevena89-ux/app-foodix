@@ -195,6 +195,12 @@ saucisses:["","","","","","  PPPPPPPPPP"," PPpPPPPPPPPR","  RRRRRRRRRR","   PPPP
 pane:["","","","","","    oooo  ooo","   oOoooo oOooo","   oooOoo ooooO","  ooo  ooOooo","  oOooo OoooO  y","   OOO   OOO  yy","wwwwwwwwwwwwwwwW"," WwwwwwwwwwwwwW","  WWWWWWWWWWWW"],
 pizza:["","     bbbbbb","   bbttttttbb","  btyyryyyyytb"," btyyyyygyyrytb"," btyryyyyyyyytb"," btyyyyy1yyrytb"," btyyryyyyyyytb"," btygyyyyyryytb","  btyyyyryyytb","   bbttttttbb","     bbbbbb"],
 farci:["","","       GG","     RRrrRR","    RrrrrrrR","","   rr111111rr","  rrr121121rrr","  rrrr1111rrrR","  rrrrrrrrrrRR","   rrrrrrrrRR","wwwwwrrrrrRRwwwW","wwwwwwwwwwwwwwwW"," WwwwwwwwwwwwwW","  WWWWWWWWWWWW"],
+// Verres des cocktails (2.1.0) : 1 = couleur de la boisson
+ck_highball:["","            rr","    l     Srrl","    l    S   l","    l  ww S  l","    l11wW1S11l","    l1111111wl","    l1w111111l","    l1111ww11l","    l1111wW11l","    l11w11111l","    l11111111l","    l1111w111l","    L11111111L","    LLLLLLLLLL"],
+ck_tumbler:["","","","","","  l    ww    l","  l   wwWW   l","  l111wWWW111l","  l11111111w1l","  l1w11111111l","  l1111111111l","  l11111w1111l","  L1111111111L","  LLLLLLLLLLLL"],
+ck_coupe:["","            gg"," l         gvvgl"," l1111111111gg1l","  l1w11111111l","   l11111111l","    l111w11l","     l1111l","      l11l","       ll","       ll","       ll","       lL","    LLLLLLLL"],
+ck_flute:["","      l  l","     l    l","     l1111l","     l11w1l","     l1111l","     lw111l","     l111wl","     l1111l","      l11l","       ll","       ll","       lL","     LLLLLL"],
+ck_vin:["","    l      l","   l        l","   l11111111l","   l1ww11111l","   l1wW1111wl","   l11111111l","    l111111l","     l1111l","      llll","       ll","       ll","       lL","    LLLLLLLL"],
 jar:["","    SSSSSSSS","    SSSSSSSS","   llllllllll","  l1112111211l","  l1211121121L","  l1121112111L","  l2111211121L","  l1112111211L","  l1211121121L","  l1121112111L","   LLLLLLLLLL"],
 galette:["","","","","","     tttttttt","   ttbtttbttttt","  tttttttbttbttb","   bbbbbbbbbbbb","    tttbttttbttt","  ttbtttttbttttb","   bbbbbbbbbbbb","wwwwwwwwwwwwwwwW"," WwwwwwwwwwwwwW","  WWWWWWWWWWWW"],
 };
@@ -420,6 +426,7 @@ function ingImg(name, px=22, icone, mc, menage){
 function dishType(r){
   // id avec tirets (« poulet-roti ») : remis en mots, sinon les règles à espace ne marchaient pas
   const n=norm((r.nom||"")+" "+String(r.id||"").replace(/-/g," ")), c=norm(r.categorie);
+  if(/cocktail/.test(c)){ const v=norm(r.verre); return "ck_"+(/coupe|martini|cocktail/.test(v)?"coupe":/flute/.test(v)?"flute":/vin|ballon/.test(v)?"vin":/tumbler|old|rocks|shot/.test(v)?"tumbler":"highball"); }
   if(/burger/.test(n)) return "burger";
   if(/sandwich|croque|banh mi/.test(n)) return "sandwich";
   if(/wrap|rouleau|nems|banh cuon/.test(n)) return "wrap";
@@ -453,12 +460,14 @@ const MC_PREPA=[[/mijot/,"beef_stew"],[/four/,"hotdishcasserole"],[/sans cuisson
 function mcPlat(r){
   if(r.mc==="-") return "";
   if(r.mc && MC.tex[r.mc]) return r.mc;
+  if(/cocktail/.test(norm(r.categorie))) return "";   // le verre dessiné, sauf texture choisie
   const n=norm(r.nom || (r.id || "").replace(/-/g, " ")), m=MC_PLAT.find(([re])=>re.test(n)); if(m && MC.tex[m[1]]) return m[1];
   const type=dishType(r), de=(l,v)=>(l.find(([re])=>re.test(norm(v)))||[])[1];
   const t=type==="plate" && (de(MC_CATEGORIE,r.categorie) || de(MC_PREPA,r.preparation)) || MC_TYPE[type];
   return MC.tex[t] ? t : "";
 }
 
+const COUL_CK=[[/citron vert|lime|menthe|basilic|concombre|kiwi|midori/,"v"],[/aperol|orange|mangue|peche|abricot|melon/,"o"],[/campari|grenadine|cranberry|fraise|framboise|cerise|tomate|pasteque/,"r"],[/cassis|mure|myrtille|violette/,"u"],[/curacao/,"l"],[/cola|cafe|kahlua/,"B"],[/coco|creme|lait|baileys/,"c"],[/citron|ananas|passion|gingembre|pomme|poire/,"y"]];
 // Dessin d'une recette : un gabarit (bol, poêle…) rempli avec la couleur
 // des 3 premiers ingrédients qui ne viennent pas du placard.
 function dishImg(r, px = 40) {
@@ -467,17 +476,19 @@ function dishImg(r, px = 40) {
     const t = mcPlat(r);
     if (t) return mcBalise(t, px, "px dish");
   }
-  const key = "d|" + r.id + "|" + (r.ingredients || []).join(";");
+  const type = dishType(r), key = "d|" + r.id + "|" + type + "|" + (r.ingredients || []).join(";");
   if (!spriteCache.has(key)) {
-    const type = dishType(r);
-    const cols = [];
+    const cols = [], ck = type.startsWith("ck_");
     for (const txt of r.ingredients || []) {
+      // cocktail : la couleur vient des fruits, herbes et jus, pas des bouteilles ni de la glace
+      if (ck) { const c = (COUL_CK.find(([re]) => re.test(norm(txt))) || [])[1]; if (c && !cols.includes(c)) cols.push(c); continue; }
       const it = parseItem(txt); if (!it || auPlacard(it.name)) continue;
       const col = mainColor(ingSprite(it.name));
       if (!cols.includes(col)) cols.push(col);
       if (cols.length === 3) break;
     }
     if (type === "salad" && !cols.includes("g")) cols.unshift("g");
+    if (ck && !cols.length) cols.push("t");
     for (const f of ["t", "g", "y", "r"]) if (cols.length < 3 && !cols.includes(f)) cols.push(f);
     const fill = type === "fish" ? (/saumon/.test(r.id) ? ["p", "P"] : ["s", "S"]) : cols;
     spriteCache.set(key, drawGrid(DISH[type], 16, {}, fill));

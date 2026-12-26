@@ -5,7 +5,8 @@
 import { norm, parseItem, dishImg } from "./pixel.js";
 import { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette, courantes, testDe, titreTest, parNom, deSaison, estBase, estSection, ingsSeuls,
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
-  render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, vierge, enregistrer,
+  render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, nouvelleSect, vierge, enregistrer,
+  SECTS, sectionDe, nomCat, teinteSect, estCocktail, passeCk, htmlFiltresCk, htmlFoCk, majFoCk, TAGS_CK, TEINTES,
   listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif } from "./app.js";
 
 const P = { page: "", tiroir: false, choix: new Set(), dernier: null, glisse: null, tcol: null, port: null, vu: false, suite: false };
@@ -13,7 +14,8 @@ const VUES = ["cartes", "lignes", "table"];
 const vuePC = () => { const v = lireLocal("fx-vue-pc", "cartes"); return VUES.includes(v) ? v : "cartes"; };
 const court = c => c.replace(/\s*\(.*\)$/, "");
 const ecran = () => S.bq.ouvert ? "banque" : P.page || S.sect || "recettes";
-const surRec = () => ["recettes", "luxe", "tester"].includes(ecran());
+const SECTS_PC = ["desserts", "cocktails", "luxe", "tester"];   // Astuces est à part (une page, pas une liste de recettes)
+const surRec = () => ["recettes", ...SECTS_PC].includes(ecran());
 const epingle = () => lireLocal("fx-epingle", "0") === "1" && innerWidth >= 1200;
 
 /* ---------- 1. Cadre : barre du haut, onglets, tiroir ---------- */
@@ -22,8 +24,11 @@ const REPERES = [["fav", "star", "Favoris"], ["vege", "leaf", "Végé"], ["avanc
 const btnOutil = ([k, ic, t], tiroir) => `<button class="${ecran() === k ? "on" : ""}" data-pc="page" data-v="${k}" ${k === "menu" ? `data-dep="@menu"` : ""}>${icone(ic)}<span>${t}</span></button>`;
 const nbF = () => REPERES.filter(([k]) => S.f[k]).length + FAMILLES_F.reduce((n, [k]) => n + (k === "cats" ? 0 : (S.f[k] || []).length), 0);
 const catOn = c => ecran() === "recettes" && !S.f.q.trim() && (c ? S.f.cats[0] === c : !S.f.cats.length);
-const btnSect = (k, ic, t) => `<button class="${ecran() === k && !S.f.q.trim() ? "on" : ""}" data-pc="page" data-v="${k}" ${k === "luxe" ? `data-dep="@luxe"` : ""}>${icone(ic)}<span>${t}</span></button>`;
+const btnSect = (k, ic, t) => `<button class="${ecran() === k && !S.f.q.trim() ? "on" : ""}" data-pc="page" data-v="${k}" ${k === "luxe" ? `data-dep="@luxe"` : k === "desserts" || k === "cocktails" ? `data-dep="${esc(nomCat(k))}"` : ""} ${SECTS[k] ? `data-teinte="${teinteSect(k)}"` : ""}>${icone(ic)}<span>${t}</span></button>`;
+const btnsSect = () => SECTS_PC.map(k => btnSect(k, SECTS[k][1], SECTS[k][0])).join("");
 const btnCat = (c, t) => `<button class="${catOn(c) ? "on" : ""}" data-pc="cat" data-v="${esc(c)}" ${c && c !== "Sans catégorie" ? `data-dep="${esc(c)}"` : ""}><span>${esc(t)}</span></button>`;
+// Catégories proposées pour classer : les présentes + Dessert et Cocktail
+const catsChoix = () => { const l = ordreCategories().filter(c => c !== "Sans catégorie"); ["desserts", "cocktails"].map(nomCat).forEach(c => l.includes(c) || l.push(c)); return l; };
 const catsPC = () => { const p = new Set(courantes().map(r => r.categorie || "Sans catégorie")); return ordreCategories().filter(c => p.has(c)); };
 const icFiltre = () => `<button class="ib ${nbF() ? "on" : ""}" data-pc="filtre" aria-label="Filtrer" title="Filtrer et trier">${icone("entonnoir")}</button><button class="ib" data-pc="vue" aria-label="Affichage" title="Affichage">${icone({ cartes: "grid", lignes: "lignes", table: "table" }[vuePC()])}</button>`;
 const marque = () => `<button class="pc-mq" data-pc="tiroir" aria-expanded="${P.tiroir || epingle()}" aria-label="Ouvrir le menu Foodix"><img src="icones/icone.svg" width="32" height="32" alt="">Foodix${icone("down")}</button>`;
@@ -42,7 +47,7 @@ function majHaut() {
   $("#pc-d").innerHTML = ep ? (surRec() ? icFiltre() : "") : OUTILS.map(o => btnOutil(o)).join("");
   const o = $("#pc-ong"), x = o.scrollLeft;
   o.hidden = ep || !surRec();
-  o.innerHTML = o.hidden ? "" : btnCat("", "Tout") + catsPC().map(c => btnCat(c, court(c))).join("") + `<i class="tr"></i>${btnSect("luxe", "couronne", "Luxe")}${btnSect("tester", "fiole", "À tester")}<i class="sp"></i>${icFiltre()}`;
+  o.innerHTML = o.hidden ? "" : btnCat("", "Plats") + catsPC().map(c => btnCat(c, court(c))).join("") + `<i class="tr"></i>${btnsSect()}<i class="sp"></i>${icFiltre()}`;
   o.scrollLeft = x;
 }
 function majTiroir() {
@@ -51,8 +56,8 @@ function majTiroir() {
   document.body.classList.toggle("tiroir", P.tiroir && !ep);
   c.inert = !ep && !P.tiroir;
   c.innerHTML = `<div class="pc-ht">${marque()}${innerWidth >= 1200 ? `<button class="ib ${ep ? "on" : ""}" data-pc="epingle" title="${ep ? "Détacher la barre" : "Garder la barre ouverte"}" aria-label="${ep ? "Détacher la barre" : "Garder la barre ouverte"}">${icone("epingle")}</button>` : ""}</div>
-    ${btnCat("", "Toutes les recettes")}${catsPC().map(k => btnCat(k, court(k))).join("")}<hr>
-    ${btnSect("luxe", "couronne", "Luxe")}${btnSect("tester", "fiole", "À tester")}<hr>
+    ${btnCat("", "Plats")}${catsPC().map(k => btnCat(k, court(k))).join("")}<hr>
+    ${btnsSect()}<hr>
     ${REPERES.map(([k, ic, t]) => `<button class="${surRec() && S.f[k] ? "on" : ""}" data-pc="repere" data-v="${k}" aria-pressed="${!!S.f[k]}">${icone(ic)}<span>${t}</span></button>`).join("")}<i class="sp"></i><hr>
     ${OUTILS.slice(0, 2).map(o => btnOutil(o)).join("")}${btnSect("livres", "book", "Livres")}${btnOutil(OUTILS[2])}
     <button data-act="reglages">${icone("gear")}<span>Réglages</span></button>`;
@@ -78,7 +83,7 @@ export function allerPC(k) {
   if (S.bq.ouvert) fermerBanque();
   if ($("#modal").classList.contains("lateral") && !formModifie() && !testModifie()) fermer();
   P.page = ["menu", "livres"].includes(k) ? k : "";
-  S.sect = ["luxe", "tester", "astuces"].includes(k) ? k : null;
+  S.sect = [...SECTS_PC, "astuces"].includes(k) ? k : null;
   S.f.q = ""; S.qs = "";
   if (k === "recettes") S.f.cats = [];
   renderPC(); $("#main").scrollTop = 0;
@@ -213,13 +218,15 @@ export function listePC() {
     const l = S.tests.map(commeCarte).sort((a, b) => S.tri === "nom" ? parNom(a, b) : b.maj - a.maj);
     h = l.length ? titreG("À tester") + (vuePC() === "table" ? `<div class="pc-gl">${l.map(ligneP).join("")}</div>` : bloc(l)) : `<div class="vide">Rien à tester pour l’instant.</div>`;
   } else {
-    const luxe = S.sect === "luxe", l = S.recettes.filter(r => !!r.luxe === luxe && passe(r)), cat = r => r.categorie || "Sans catégorie";
-    const cats = ordreCategories().filter(c => (luxe || !S.f.cats.length || S.f.cats[0] === c) && l.some(r => cat(r) === c));
+    const ck = S.sect === "cocktails", fck = ck ? htmlFiltresCk() : "";   // d'abord : il oublie un filtre devenu impossible
+    const l = S.recettes.filter(r => sectionDe(r) === (S.sect || "") && passe(r) && (!ck || passeCk(r))), cat = r => r.categorie || "Sans catégorie";
+    const cats = ordreCategories().filter(c => (S.sect || !S.f.cats.length || S.f.cats[0] === c) && l.some(r => cat(r) === c));
     const filtre = l.filter(r => cats.includes(cat(r))), tri = TRI[S.tri] || parNom;
     if (!S.recettes.length) h = `<div class="vide">Aucune recette pour l’instant.<div class="vide-act"><button class="btn" data-act="reglages">Importer un fichier Excel</button><button class="btn pri" data-pc="ajouter">${icone("plus")}Ajouter</button></div></div>`;
-    else if (!filtre.length) h = `<div class="vide">${nbF() ? `Aucune recette ne correspond.<div class="vide-act"><button class="btn" data-pc="net">Effacer les filtres</button></div>` : luxe ? "Aucune recette de luxe." : "Aucune recette ici."}</div>`;
+    else if (!filtre.length) h = `<div class="vide">${nbF() ? `Aucune recette ne correspond.<div class="vide-act"><button class="btn" data-pc="net">Effacer les filtres</button></div>` : { luxe: "Aucune recette de luxe.", desserts: "Aucun dessert.", cocktails: S.ck.alcool || S.ck.base ? "Aucune recette ne correspond." : "Aucun cocktail." }[S.sect] || "Aucune recette ici."}</div>`;
     else if (vuePC() === "table" || (S.tri !== "categorie")) h = bloc([...filtre].sort(vuePC() === "table" && S.tri === "categorie" ? (a, b) => cats.indexOf(cat(a)) - cats.indexOf(cat(b)) || parNom(a, b) : tri));
     else h = cats.map(c => titreG(court(c)) + bloc(filtre.filter(r => cat(r) === c).sort(parNom))).join("");
+    if (fck) h = `<div class="pc-ck">${fck}</div>` + h;
   }
   $("#liste").innerHTML = h;
   majLot(); majCadre();
@@ -280,7 +287,7 @@ function lotAuMenu(ids) {
 }
 function bulleValeur(btn) {
   const r = S.recettes.find(x => x.id === btn.dataset.id), k = btn.dataset.v; if (!r) return;
-  const l = NIVEAUX[k] ? NIVEAUX[k].map((t, i) => ({ v: i + 1, t })) : (k === "saison" ? ["Été", "Hiver"] : k === "categorie" ? ordreCategories().filter(c => c !== "Sans catégorie") : valeursDe(k)).map(v => ({ v, t: k === "categorie" ? court(v) : v }));
+  const l = NIVEAUX[k] ? NIVEAUX[k].map((t, i) => ({ v: i + 1, t })) : (k === "saison" ? ["Été", "Hiver"] : k === "categorie" ? catsChoix() : valeursDe(k)).map(v => ({ v, t: k === "categorie" ? court(v) : v }));
   l.forEach(o => { o.h = esc(o.t); o.on = r[k] === o.v; });
   if (r[k] && k !== "categorie") l.push({ v: "", h: "Vide" });
   if (!l.length) return ouvrirFiche(r.id);
@@ -309,7 +316,7 @@ export const echelle = r => { const n = portionsFiche(r.id); return n ? n / (r.p
 export function fichePC(r, { fam, ings, communs, utilisee }) {
   const et = etapesDe(r), n = portionsFiche(r.id) || r.portions || 2, tag = (c, ic, t) => `<span class="pt-${c}">${ic ? icone(ic) : ""}${esc(t)}</span>`;
   const tags = [r.categorie && tag("c", "", court(r.categorie)), ...ETIQUETTES.filter(([k]) => r[k]).map(([, i, t]) => tag("v", i, t)),
-    /^(ete|hiver)$/.test(norm(r.saison)) && tag("s", norm(r.saison) === "ete" ? "sun" : "flocon", r.saison), r.origine && tag("o", "", r.origine), r.preparation && tag("p", "", r.preparation),
+    /^(ete|hiver)$/.test(norm(r.saison)) && tag("s", norm(r.saison) === "ete" ? "sun" : "flocon", r.saison), ...TAGS_CK.map(k => estCocktail(r) && r[k] && tag("n", "", r[k])), r.origine && tag("o", "", r.origine), r.preparation && tag("p", "", r.preparation),
     r.temps && tag("n", "clock", NIVEAUX.temps[r.temps - 1]), r.difficulte && tag("n", "", NIVEAUX.difficulte[r.difficulte - 1]), r.prix && tag("n", "", NIVEAUX.prix[r.prix - 1]), r.maitrise && tag("n", "", NIVEAUX.maitrise[r.maitrise - 1])].filter(Boolean).join("");
   return `<div class="voile"><div class="fiche fr fr-pc" role="dialog" aria-label="${esc(r.nom)}">
     <div class="fi-hd"><button type="button" class="bqf-ic fi-ic" data-act="rec-icone" aria-label="Changer l'icône">${dishImg(r, 60)}<span class="crayon">${icone("pen")}</span></button>
@@ -359,10 +366,10 @@ export function lireEtapesPC() {
   return out;
 }
 const chipsCats = () => {
-  const v = S.fo.v.categorie, l = ordreCategories().filter(c => c !== "Sans catégorie"); if (v && !l.includes(v)) l.push(v);
+  const v = S.fo.v.categorie, l = catsChoix(); if (v && !l.includes(v)) l.push(v);
   return l.map(c => `<button type="button" data-pc="f-cat" data-v="${esc(c)}" class="${c === v ? "on" : ""}">${esc(court(c))}</button>`).join("") + `<button type="button" class="ib" data-pc="f-cat-plus" title="Nouvelle catégorie" aria-label="Nouvelle catégorie">${icone("plus")}</button>`;
 };
-function majCats() { const c = $("#f-cats"); if (c) c.innerHTML = chipsCats(); }
+function majCats() { const c = $("#f-cats"); if (c) c.innerHTML = chipsCats(); majFoCk(); }
 const chipsSaison = () => ["Été", "Hiver"].map(s => `<button type="button" data-pc="f-saison" data-v="${s}" class="${norm(S.fo.v.saison) === norm(s) ? "on" : ""}">${icone(s === "Été" ? "sun" : "flocon")}${s}</button>`).join("");
 const casesPC = r => [["favori", "star", "Favori"], ...ETIQUETTES].map(([k, i, t]) => `<button type="button" data-case="${k}" class="${r[k] ? "on" : ""}">${icone(i)}${t}</button>`).join("");
 const NOMS_NIV = { temps: "Temps", difficulte: "Difficulté", prix: "Prix", maitrise: "Maîtrise" };
@@ -374,6 +381,7 @@ export function formPC(r, titre) {
       <button type="button" class="ib vert" data-act="enregistrer" title="Enregistrer (Ctrl + Entrée)" aria-label="Enregistrer">${icone("disquette")}</button><button type="button" class="ib rouge" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="fo-corps">
       <div class="pc-cc" id="f-cats">${chipsCats()}</div>
+      <div class="fo-tags" id="fo-ck" ${estCocktail(r) ? "" : "hidden"}>${htmlFoCk()}</div>
       <section><div class="pc-ti"><h3>Ingrédients</h3><button type="button" class="lien-btn" data-pc="f-section">Section</button><button type="button" class="lien-btn" data-pc="f-base">Sous-recette</button><i class="sp"></i><small>pour</small><button type="button" class="ib" data-act="portions" data-v="-1" aria-label="Moins">−</button><b id="f-portions">${r.portions || 2}</b><button type="button" class="ib" data-act="portions" data-v="1" aria-label="Plus">+</button></div>
         <div class="pc-zi"><div id="pc-zi" aria-hidden="true"></div><textarea id="f-ings-t" wrap="off" spellcheck="false" placeholder="250 g pâtes\n2 tomates" aria-label="Ingrédients, un par ligne"></textarea></div></section>
       <section><div class="pc-ti"><h3>Étapes</h3></div><textarea class="saisie" id="f-et-t" placeholder="Une étape par ligne\n- un détail de l'étape au-dessus" aria-label="Étapes, une par ligne"></textarea></section>
@@ -437,7 +445,7 @@ export function recetteCollee(txt) {
 }
 function ouvrirCollee(txt) {
   const r = Object.assign(vierge(), recetteCollee(txt));
-  if (S.sect === "luxe") r.luxe = true; else if (S.f.cats.length === 1 && S.f.cats[0] !== "Sans catégorie") r.categorie = S.f.cats[0];
+  if (S.sect === "luxe") r.luxe = true; else if (["desserts", "cocktails"].includes(S.sect)) r.categorie = nomCat(S.sect); else if (S.f.cats.length === 1 && S.f.cats[0] !== "Sans catégorie") r.categorie = S.f.cats[0];
   S.f.q = ""; renderPC();
   ouvrirFormulaire(r, "Nouvelle recette");
   $("#modal").depart = "colle";        // jamais enregistrée : fermer demande toujours
@@ -447,6 +455,7 @@ function ajouterPC() {
   if (nom) { S.f.q = ""; renderPC(); }
   if (sect === "tester") return editerTest({ nom });
   if (sect === "luxe") return nouvelleLuxe(nom);
+  if (sect === "desserts" || sect === "cocktails") return nouvelleSect(sect, nom);
   nouvelle(nom);
   if (cat && cat !== "Sans catégorie") { S.fo.v.categorie = cat; majCats(); $("#modal").depart = JSON.stringify(P.lire()); }
 }
@@ -496,11 +505,11 @@ export function clicPC(t, e) {
     case "val": bulleValeur(b); break;
     case "lot-x": P.choix.clear(); listePC(); break;
     case "lot-menu": lotAuMenu([...P.choix]); break;
-    case "lot-cat": bulleChoix(b, ordreCategories().filter(c => c !== "Sans catégorie").map(c => ({ c, h: esc(court(c)) })), o => deposer(o.c, { ids: [...P.choix] })); break;
+    case "lot-cat": bulleChoix(b, catsChoix().map(c => ({ c, h: esc(court(c)) })), o => deposer(o.c, { ids: [...P.choix] })); break;
     case "port": { const id = $("#modal").dataset.recette, r = recette(id), n = Math.min(24, Math.max(1, (portionsFiche(id) || r.portions || 2) + +v)); P.port = n === (r.portions || 2) ? null : { id, n }; const y = $("#modal .pc-corps").scrollTop; ouvrirFiche(id); $("#modal .pc-corps").scrollTop = y; break; }
     case "f-cat": S.fo.v.categorie = S.fo.v.categorie === v ? "" : v; majCats(); break;
     case "f-cat-plus": bulle(b, `<input class="saisie" placeholder="Nouvelle catégorie" aria-label="Nouvelle catégorie"><button class="btn pri" data-ok="1">OK</button>`, x => {
-      if (!x.closest("[data-ok]")) return; const n = $("#pc-pop input").value.trim().replace(/\s+/g, " "); fermerPop(); if (n) { S.fo.v.categorie = ordreCategories().find(c => norm(c) === norm(n)) || n; majCats(); } }, "ligne"); $("#pc-pop input")?.focus(); break;
+      if (!x.closest("[data-ok]")) return; const n = $("#pc-pop input").value.trim().replace(/\s+/g, " "); fermerPop(); if (n) { S.fo.v.categorie = catsChoix().find(c => norm(c) === norm(n)) || n; majCats(); } }, "ligne"); $("#pc-pop input")?.focus(); break;
     case "f-saison": S.fo.v.saison = norm(S.fo.v.saison) === norm(v) ? "Aucune" : v; $("#f-saison").innerHTML = chipsSaison(); break;
     case "f-section": insererLigne("# Section", 2); break;
     case "f-base": bulleBase(b); break;

@@ -1,5 +1,15 @@
 # Foodix — journal des nouveautés
 
+## 2.1.0 — 2026-12-26
+- Desserts et Cocktails ont leur section : absents des plats et du tirage au hasard, mais ajoutables au menu à la main. Une recette y va toute seule d'après sa catégorie (Dessert ou Cocktail).
+- Cocktails : avec ou sans alcool, alcool de base, verre et méthode dans la fiche. Filtres en haut de la section, dessin du verre choisi, quatre colonnes dans l'Excel.
+- Téléphone : l'onglet Recettes devient « Carnet », avec la petite icône de la section ouverte. Le retoucher ouvre les bulles Plats, Desserts, Cocktails, Luxe et À tester (ou appuyer, glisser et relâcher).
+- Au-dessus des bulles : Ingrédients, Livres et Astuces. Le + sur À tester ouvre une fiche vide.
+- La section ouverte est retrouvée en revenant de Menu ou Courses. Au démarrage : Plats.
+- Chercher dans Plats montre aussi les recettes du même nom des autres sections.
+- Réglages › Recettes › Couleurs des sections.
+- PC : Desserts et Cocktails à côté de Luxe et À tester.
+
 ## 2.0.5 — 2026-12-23
 - Icônes : presque tous les ingrédients, produits ménagers et recettes ont une icône à eux. Elles arrivent par un fichier à importer dans Réglages › Icônes, qui ne touche qu'aux icônes.
 - « Icônes à vérifier » (Réglages › Recettes, ou bouton « Icônes » de la banque) : l'ancienne et la nouvelle côte à côte, par rayon ou par catégorie. Toucher une case pour garder l'ancienne ou en choisir une autre ; « Valider » accepte le reste du rayon, avec « Annuler ».

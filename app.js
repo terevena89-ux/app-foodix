@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.0.5";
+const VERSION = "2.1.0";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -44,6 +44,7 @@ const COLONNES = [
   ["saison", "Saison", 10], ["origine", "Origine", 15], ["preparation", "Préparation", 13],
   ["vege", "Végé", 8, "oui"], ["favori", "Favori", 8, "oui"], ["prep", "Lunchbox", 11, "oui"], ["date", "Invités", 9, "oui"], ["luxe", "Luxe", 7, "oui"],
   ["prix", "Prix", 7, "niv"], ["difficulte", "Difficulté", 11, "niv"], ["temps", "Temps", 9, "niv"], ["maitrise", "Maîtrise", 13, "niv"],
+  ["alcool", "Alcool", 14], ["alcoolBase", "Alcool de base", 14], ["verre", "Verre", 12], ["methode", "Méthode", 12],   // cocktails
   ["portions", "Portions", 9, "nombre"], ["ingredients", "Ingrédients", 70, "liste"],
   ["suggeres", "Ingrédients suggérés", 12, "oui"], ["source", "Source", 24], ["page", "Page", 7, "page"], ["lien", "Lien", 30], ["notes", "Notes", 40], ["etapes", "Étapes", 60, "etapes"],
   ["averif", "À vérifier", 26, "verif"]
@@ -68,7 +69,8 @@ const S = {
   bq: { ouvert: false, onglet: "ing", rec: false, placard: false, verif: false, plus: [], detail: null, suppr: null, scroll: 0 },  // écran de la banque (voir 4 quater)
   tests: [], photos: {},                  // à tester (voir 6 ter) ; photos : id -> image
   astuces: [], astCat: "",                // astuces (voir 6 quater) et catégorie filtrée
-  sect: null, qs: "",                     // sous-écran de Recettes (null, « luxe », « tester » ou « astuces ») et sa recherche
+  sect: null, qs: "",                     // section de Carnet (null = Plats, sinon clé de SECTS) et sa recherche ; gardée en changeant d'onglet
+  ck: { alcool: "", base: "" },           // filtres de Cocktails
   partage: new URLSearchParams(location.search).has("partage"),   // ouvert par Partager › Foodix
   cp: null,                               // mode Compléter (voir 7 ter)
   idees: "",                              // Réglages › Notes : idées d'amélioration (synchronisées)
@@ -603,12 +605,13 @@ function render() {
   const titres = {
     menu: ["Menu", ""],
     courses: ["Liste de courses", m ? "du " + new Date(m.cree).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : ""],
-    recettes: S.sect ? [TITRES_SECT[S.sect], ""] : ["Recettes", courantes().length ? courantes().length + " recette" + (courantes().length > 1 ? "s" : "") : ""]
+    recettes: S.sect ? [SECTS[S.sect][0], ""] : ["Plats", courantes().length ? courantes().length + " recette" + (courantes().length > 1 ? "s" : "") : ""]
   };
   const [titre, sous] = titres[S.onglet];
   $("#titre").textContent = titre;
   $("#sub").textContent = sous;
-  $("#hd-retour").hidden = !(S.sect && S.onglet === "recettes");
+  $("#hd-retour").hidden = !(S.sect === "astuces" && S.onglet === "recettes");
+  majIcCarnet();
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.onglet));
   placerIndicateur();
   if (S.onglet === "recettes") renderRecettes();
@@ -783,7 +786,7 @@ function tirerAccomp(exclus = []) {
 // Une proposition : { id: recette, side: accompagnement ou null }
 // Suggestions préférées du plat (étoile dans Assembler) : l'une d'elles, sinon un accompagnement au hasard
 function tirerPrefere(r) {
-  const l = (r.preferes || []).filter(id => { const a = recette(id); return a && !estBase(a) && !a.luxe; });
+  const l = (r.preferes || []).filter(id => { const a = recette(id); return a && !estBase(a) && !sectionDe(a); });
   return l.length ? l[Math.floor(Math.random() * l.length)] : null;
 }
 const nouveauRepas = r => ({ id: r.id, side: veutAccomp(r) ? (tirerPrefere(r) || tirerAccomp(accompsPris())) : null });
@@ -1014,7 +1017,7 @@ function majAjoutRes() {
   const a = S.aj, el = $("#aj-res"); if (!a || !el) return;
   if (a.mode === "cherche") {
     const q = norm(a.q);
-    const l = S.recettes.filter(r => estPlat(r) && passeFiltres(r) && (!q || norm(r.nom + " " + (r.ingredients || []).join(" ")).includes(q))).sort(parNom);
+    const l = S.recettes.filter(r => auMenuOk(r, q) && passeFiltres(r) && (!q || norm(r.nom + " " + (r.ingredients || []).join(" ")).includes(q))).sort(parNom);
     el.innerHTML = l.map(r => `<div class="rp"><span class="rp-btn">${infosRepas(r, {})}</span>
       ${platDansListe(r.id) ? btnOk() : `<button class="accepte" data-act="aj-plat" data-id="${esc(r.id)}" aria-label="Ajouter ${esc(r.nom)} au menu">${icone("plus")}Ajouter</button>`}</div>`).join("") || `<div class="vide petit">Aucun plat.</div>`;
     return;
@@ -1023,7 +1026,7 @@ function majAjoutRes() {
   el.innerHTML = `<div class="repas ${cascade ? "cascade" : ""}">${S.propo.repas.map((x, i) => {
     const r = recette(x.id); if (!r) return "";
     const ok = platDansListe(x.id);
-    const fam = ok ? [] : familleDe(r).filter(v => !v.luxe && (!S.prefs.vege || v.vege));
+    const fam = ok ? [] : familleDe(r).filter(v => !sectionDe(v) && (!S.prefs.vege || v.vege));
     const vars = fam.length > 1 ? `<span class="vars">${fam.map(v => `<button class="chip ${v.id === r.id ? "on" : ""}" data-var-propo="${i}" data-v="${esc(v.id)}">${esc(v.variante || v.nom)}</button>`).join("")}</span>` : "";
     return `<div class="rp propo ${vars ? "a-vars" : ""}" style="--i:${i}"><span class="rp-btn">${infosRepas(r, x)}</span>${vars}
       ${ok ? btnOk() : `<button class="accepte autre" data-act="aj-retirer" data-i="${i}" aria-label="Tirer un autre plat">${icone("refresh")}Changer</button>`}</div>`;
@@ -1180,7 +1183,7 @@ function ouvrirChoix(i) {
 }
 function majChoix() {
   const q = norm($("#q-choix").value);
-  const l = S.recettes.filter(r => estPlat(r) && (!q || norm(r.nom + " " + (r.ingredients || []).join(" ")).includes(q))).sort(parNom);
+  const l = S.recettes.filter(r => auMenuOk(r, q) && (!q || norm(r.nom + " " + (r.ingredients || []).join(" ")).includes(q))).sort(parNom);
   $("#choix-l").innerHTML = l.map(r => `<button class="ligne" data-choisi="${esc(r.id)}">${dishImg(r, 28)}<span class="nm">${esc(r.nom)}</span>
     <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}</span></button>`).join("") || `<div class="vide">Aucun plat.</div>`;
 }
@@ -3074,7 +3077,7 @@ function ordreCategories() {
 }
 // Réglages › Ordre des catégories : on glisse les lignes
 function ouvrirOrdreCats() {
-  const l = ordreCategories();
+  const l = ordreCategories().filter(c => !sectionDe({ categorie: c }));
   $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Ordre des catégories">
     <button class="retour" data-act="reglages">‹ Réglages</button>
     <h2 class="titre-r">Ordre des catégories</h2>
@@ -3094,7 +3097,7 @@ function ouvrirOrdreCats() {
 function majListe() {
   if (estPC()) return S.sect === "astuces" ? majSect() : listePC();
   if (S.sect) return majSect();
-  const l0 = filtrees(), familleDe = r => famToutes(r).filter(x => !x.luxe);   // une variante de luxe ne se montre pas ici
+  const l0 = filtrees(), familleDe = r => famToutes(r).filter(x => !sectionDe(x));   // une variante d'une autre section ne se montre pas ici
   const vues = new Set(), l = S.regroupe ? l0.filter(r => { const k = cleFamille(r); if (vues.has(k)) return false; vues.add(k); return true; }) : l0;
   const nomDe = r => { const fam = S.regroupe ? familleDe(r) : [r]; return fam.length > 1 ? r.famille : r.nom; };
   const icones = r => { const fam = S.regroupe ? familleDe(r) : [r];
@@ -3127,6 +3130,9 @@ function majListe() {
     const plats = lc.filter(r => !estBase(r)).sort(tri), bases = lc.filter(estBase).sort(tri);
     html = (plats.length ? bloc(plats) : "") + (bases.length ? `<div class="sec-t"><h3>Bases (sous-recettes)</h3></div>` + bloc(bases) : "");
   }
+  // Recherche depuis Plats : ce qui porte ce nom dans les autres sections (sinon on recrée un dessert qu'on a déjà)
+  const qa = norm(S.f.q.trim()), autres = qa ? S.recettes.filter(r => sectionDe(r) && norm(r.nom).includes(qa)).sort(parNom) : [];
+  if (autres.length) html = (l.length ? html : "") + `<div class="sec-t"><h3>Autres sections</h3></div><div class="grp-l">${autres.map(r => ligneSect(r, SECTS[sectionDe(r)][0])).join("")}</div>`;
   const el = $("#liste"); el.innerHTML = html;
   el.className = "v-" + vueListe();
   // Liste longue : un peu de vide à la fin, pour que la dernière catégorie puisse remonter jusqu'en haut
@@ -3136,7 +3142,7 @@ function majListe() {
   const fab = $("#fab-r"), q = S.f.q.trim();
   if (fab) {
     // + : formulaire vide, ou déjà rempli avec ce qui est tapé dans la recherche
-    const cree = !l.length && q;
+    const cree = !l.length && !autres.length && q;
     fab.classList.toggle("large", !!cree); fab.dataset.act = q ? "nouvelle-q" : "nouvelle";
     fab.innerHTML = icone("plus") + (cree ? `<span>${esc(q.replace(/^./, c => c.toUpperCase()))}</span>` : "");
   }
@@ -3144,7 +3150,7 @@ function majListe() {
 // Une famille regroupée dans la liste : on choisit la variante à ouvrir
 function ouvrirChoixVariante(cle) {
   const r0 = S.recettes.find(r => cleFamille(r) === cle); if (!r0) return;
-  const fam = familleDe(r0).filter(x => !x.luxe), md = $("#modal");
+  const fam = familleDe(r0).filter(x => !sectionDe(x)), md = $("#modal");
   ["recette", "form", "rep", "src", "choix", "archive", "filtres", "asm"].forEach(k => delete md.dataset[k]);
   md.dataset.vc = "1";
   md.innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche vc" role="dialog" aria-label="${esc(r0.famille)}">
@@ -3196,13 +3202,14 @@ const ligneSource = r => !r.source ? "" : livreDe(r.source)
   ? `<button class="source" data-livre="${esc(livreDe(r.source))}" data-depuis="${esc(r.id)}">${icone("book")}<span>${texteSource(r)}</span>${icone("right")}</button>`
   : `<div class="source">${icone("book")}<span>${texteSource(r)}</span></div>`;
 
+let livresDirect = false;   // ouverts par les bulles : une croix, pas « ‹ Réglages »
 function ouvrirLivres() {
   if (livresPC()) return;
   ["recette", "archive"].forEach(k => delete $("#modal").dataset[k]);
   const l = livres();
   $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Mes livres">
-    <button class="retour" data-act="reglages">‹ Réglages</button>
-    <h2 class="titre-r">Mes livres</h2>
+    ${livresDirect ? `<div class="fi-hd"><h2 class="titre-r" style="flex:1">Mes livres</h2><button class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>`
+      : `<button class="retour" data-act="reglages">‹ Réglages</button><h2 class="titre-r">Mes livres</h2>`}
     <div class="lv-aj"><input class="saisie" id="lv-nom" placeholder="Titre du livre" aria-label="Titre du livre" enterkeyhint="done"><button class="btn pri" data-act="livre-ajouter">${icone("plus")}Ajouter</button></div>
     ${l.length ? `<div class="oc-l">${l.map(t => `<button class="oc lv" data-livre="${esc(t)}">${icone("book")}<span class="nm">${esc(t)}</span><span class="n">${recettesDuLivre(t).length || ""}</span>${icone("right")}</button>`).join("")}</div>` : ""}
   </div></div>`;
@@ -3358,6 +3365,7 @@ function ouvrirFiche(id) {
   // Catégorie puis les 3 étiquettes sur une ligne ; saison (Été / Hiver seulement), origine, préparation en texte coloré dessous
   const etiq = ETIQUETTES.filter(([k]) => r[k]).map(([k, i, t]) => `<span class="fe" data-teinte="${k}">${icone(i)}<span>${t}</span></span>`).join("");
   const s2 = [/^ete$/.test(norm(r.saison)) ? `<span class="ft ete">${icone("sun")}Été</span>` : /^hiver$/.test(norm(r.saison)) ? `<span class="ft hiver">${icone("flocon")}Hiver</span>` : "",
+    ...TAGS_CK.filter(k => estCocktail(r) && r[k]).map(k => `<span class="ft" data-teinte="${TEINTES[k]}">${esc(r[k])}</span>`),
     r.origine ? `<span class="ft" data-teinte="bleu">${esc(r.origine)}</span>` : "", r.preparation ? `<span class="ft" data-teinte="prune">${esc(r.preparation)}</span>` : ""].filter(Boolean).join("");
   // Niveaux sur une ligne : € (les manquants en gris), difficulté en points, temps en horloges, maîtrise en couleur
   const n3 = (n, f) => [1, 2, 3].map(i => f(i > n)).join("");
@@ -3723,9 +3731,13 @@ function clicLd(t) {
   return false;
 }
 // Couleur et nom de chaque tag
-const TEINTES = { categorie: "neutre", saison: "ambre", origine: "bleu", preparation: "prune" };
-const NOMS_TAG = { categorie: "Catégorie", saison: "Saison", origine: "Origine", preparation: "Préparation" };
-const NOUV_TAG = { categorie: "Nouvelle catégorie", origine: "Nouvelle origine", preparation: "Nouvelle préparation" };
+const TEINTES = { categorie: "neutre", saison: "ambre", origine: "bleu", preparation: "prune", alcool: "bleu", alcoolBase: "ambre", verre: "prune", methode: "accent" };
+const NOMS_TAG = { categorie: "Catégorie", saison: "Saison", origine: "Origine", preparation: "Préparation", alcool: "Alcool", alcoolBase: "Base", verre: "Verre", methode: "Méthode" };
+const NOUV_TAG = { categorie: "Nouvelle catégorie", origine: "Nouvelle origine", preparation: "Nouvelle préparation", alcoolBase: "Autre alcool", verre: "Autre verre", methode: "Autre méthode" };
+// Tags réservés aux cocktails, avec des valeurs proposées d'office
+const TAGS_CK = ["alcool", "alcoolBase", "verre", "methode"];
+const PROPOSES = { alcool: ["Avec alcool", "Sans alcool"], alcoolBase: ["Rhum", "Gin", "Vodka", "Tequila", "Whisky"], verre: ["Highball", "Tumbler", "Coupe", "Flûte", "Verre à vin"], methode: ["Shaker", "Cuillère", "Direct", "Blender"] };
+const sansAlcool = r => /^sans/.test(norm(r.alcool));
 const ETIQUETTES = [["vege", "leaf", "Végé"], ["prep", "box", "Lunchbox"], ["date", "glass", "Invités"], ["luxe", "couronne", "Luxe"]];
 
 /* ---------- 6 bis. Formulaire (ajouter, modifier, dupliquer) ---------- */
@@ -3738,6 +3750,7 @@ function valeursDe(k, actuelle) {
   const n = {};
   S.recettes.forEach(r => { if (r[k]) n[r[k]] = (n[r[k]] || 0) + 1; });
   const liste = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b, "fr"));
+  liste.push(...(k === "categorie" ? ["desserts", "cocktails"].map(nomCat) : PROPOSES[k] || []).filter(v => !liste.some(x => norm(x) === norm(v))));
   // la valeur déjà choisie passe en tête, pour être visible sans faire défiler
   return actuelle ? [actuelle, ...liste.filter(v => v !== actuelle)] : liste;
 }
@@ -3749,11 +3762,19 @@ function ldTag(k) {
     lib: NOMS_TAG[k], teinte: TEINTES[k], vide: "—",
     val: () => S.fo.v[k] || "",
     items: () => { const l = k === "saison" ? SAISONS.slice() : valeursDe(k), v = S.fo.v[k]; if (v && !l.includes(v)) l.push(v); return l.map(x => ({ v: x })); },
-    choisir: v => { S.fo.v[k] = v; },
+    choisir: v => {
+      S.fo.v[k] = v;
+      if (k === "categorie") majFoCk();
+      if (k === "alcoolBase" && v) { S.fo.v.alcool = "Avec alcool"; majLd("fo-alcool"); }
+      if (k === "alcool" && sansAlcool({ alcool: v })) { S.fo.v.alcoolBase = ""; majLd("fo-alcoolBase"); }
+    },
     nouveau: NOUV_TAG[k] || null,
     pied: k === "categorie" ? () => `<div class="ld-pied"><button type="button" class="ld-var ${S.fo.famille ? "rempli" : ""}" data-act="fo-variante">${icone("branche")}<span>${S.fo.famille ? texteVariante() : "Variante d'un autre plat…"}</span></button></div>` : null
   });
 }
+// Tags de cocktail : seulement si la catégorie en est une
+const htmlFoCk = () => estCocktail(S.fo.v) ? TAGS_CK.map(ldTag).join("") : "";
+function majFoCk() { const el = $("#fo-ck"); if (el) { el.innerHTML = htmlFoCk(); el.hidden = !el.innerHTML; } }
 // Variante : sous le nom (« Variante de Curry · Poulet »), réglée dans un petit encadré en haut du formulaire
 const texteVariante = () => `Variante de <b>${esc(S.fo.famille)}</b>${S.fo.variante ? " · " + esc(S.fo.variante) : ""}`;
 const htmlSousTitre = () => S.fo.famille ? `<button type="button" class="fo-sous" data-act="fo-variante">${icone("branche")}<span>${texteVariante()}</span></button>` : "";
@@ -3797,7 +3818,7 @@ function atelierFormulaire() {
 function ouvrirFormulaire(brouillon, titre) {
   iconeForm = undefined;
   const r = brouillon;
-  S.fo = { v: { categorie: r.categorie || "", saison: r.saison || "", origine: r.origine || "", preparation: r.preparation || "" }, famille: r.famille || "", variante: r.variante || "" };
+  S.fo = { v: Object.fromEntries(["categorie", "saison", "origine", "preparation", ...TAGS_CK].map(k => [k, r[k] || ""])), famille: r.famille || "", variante: r.variante || "" };
   ldOuvert = null; ldSaisie = false;
   const niveaux = Object.keys(NIVEAUX).map(k => `<div class="niv"><span class="lbl">${{ prix: "Prix", difficulte: "Difficulté", temps: "Temps", maitrise: "Maîtrise" }[k]}</span>
     <span class="seg" data-niv="${k}">${NIVEAUX[k].map((l, i) => `<button type="button" class="${r[k] === i + 1 ? "on" : ""}" data-v="${i + 1}">${l}</button>`).join("")}</span></div>`).join("");
@@ -3819,6 +3840,7 @@ function ouvrirFormulaire(brouillon, titre) {
       <button type="button" class="ib" data-act="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="fo-corps">
       <div class="fo-tags">${ldTag("categorie")}</div>
+      <div class="fo-tags" id="fo-ck" ${estCocktail(r) ? "" : "hidden"}>${htmlFoCk()}</div>
       <div class="fo-bsc">${ETIQUETTES.map(([k, i, t]) => `<button type="button" class="bsc ${r[k] ? "on" : ""}" data-case="${k}" data-teinte="${k}">${icone(i)}${t}</button>`).join("")}</div>
       <div class="fo-sec"><div class="fo-sec-t">Ingrédients<span class="fo-portions"><span>pour</span><button type="button" data-act="portions" data-v="-1" aria-label="Moins">−</button><b id="f-portions">${r.portions || 2}</b><button type="button" data-act="portions" data-v="1" aria-label="Plus">+</button></span></div>
         <div class="ingl" id="f-ings">${(r.ingredients || []).map(t => ligneIngredient(t)).join("")}${ligneIngredient("", true)}</div></div>
@@ -4024,6 +4046,7 @@ function enregistrer(suite) {   // suite = PC, « Enregistrer et suivante »
 const vierge = (nom = "") => ({ nom, categorie: "Plat complet", vege: false, favori: false, prep: false, date: false, portions: 2, ingredients: [], ingredientsSource: "app" });
 function nouvelle(nom = "") { ouvrirFormulaire(vierge(nom), "Nouvelle recette"); }
 const nouvelleLuxe = (nom = "") => ouvrirFormulaire(Object.assign(vierge(nom), { luxe: true }), "Nouvelle recette");
+const nouvelleSect = (k, nom = "") => ouvrirFormulaire(Object.assign(vierge(nom), { categorie: nomCat(k) }), k === "desserts" ? "Nouveau dessert" : "Nouveau cocktail");
 function modifier() {
   const r = S.recettes.find(x => x.id === $("#modal").dataset.recette);
   if (r) ouvrirFormulaire(JSON.parse(JSON.stringify(r)), "Modifier");
@@ -4137,7 +4160,14 @@ function rendreTriable(conteneur, selecteur, zoneDefile) {
    Luxe : une vraie recette avec r.luxe ; absente de la liste normale et du tirage.
    À tester : S.tests, rangé à part de S.recettes, pour que banque, tirage, filtres et variantes l'ignorent d'office.
    Adopter crée la recette avec le MÊME identifiant : les menus qui la citent continuent de marcher. */
-const courantes = () => S.recettes.filter(r => !r.luxe);
+// Desserts et Cocktails (2.1.0) : pas de champ à eux, la catégorie suffit. Luxe l'emporte (une recette = une seule section).
+const estDessert = r => /dessert/.test(norm(r && r.categorie)), estCocktail = r => /cocktail/.test(norm(r && r.categorie));
+const sectionDe = r => r.luxe ? "luxe" : estDessert(r) ? "desserts" : estCocktail(r) ? "cocktails" : "";
+// Nom exact de la catégorie : celle déjà utilisée (« Desserts »…), sinon la nôtre
+const nomCat = k => (S.recettes.find(r => (k === "desserts" ? estDessert : estCocktail)(r)) || { categorie: k === "desserts" ? "Dessert" : "Cocktail" }).categorie;
+const courantes = () => S.recettes.filter(r => !sectionDe(r));
+// Ajout à la main au menu : les plats ; desserts, cocktails et luxe seulement si on les cherche
+const auMenuOk = (r, q) => estPlat(r) || !!(q && sectionDe(r));
 const testDe = id => S.tests.find(t => t.id === id);
 const hoteDe = l => { try { return new URL(l).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
 const titreTest = t => t.nom || (t.notes || "").split("\n")[0].trim().slice(0, 60) || hoteDe(t.lien) || "Sans nom";
@@ -4146,29 +4176,78 @@ const photosDe = t => (t.photos || []).map(id => S.photos[id]).filter(Boolean);
 const MAX_PHOTOS = 5;
 const idPhoto = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+// Sections de Carnet : [nom, icône, couleur d'origine (data-teinte)]. Couleur réglable : S.prefs.sectC
+const SECTS = { plats: ["Plats", "casserole", "prep"], desserts: ["Desserts", "gateau", "date"], cocktails: ["Cocktails", "cocktail", "bleu"], luxe: ["Luxe", "couronne", "ambre"], tester: ["À tester", "fiole", "prune"], astuces: ["Astuces", "ampoule", "accent"] };
+const COULEURS_SECT = [["prep", "Orange"], ["date", "Rose"], ["bleu", "Bleu"], ["ambre", "Jaune"], ["prune", "Violet"], ["accent", "Vert"]];
+const teinteSect = k => { const c = (S.prefs.sectC || {})[k]; return COULEURS_SECT.some(x => x[0] === c) ? c : SECTS[k][2]; };
+let sectAvant = null;   // Astuces : la flèche ramène à la section d'où on vient
 function ouvrirSect(k) {
-  if (estPC()) return allerPC(k);
+  if (k === "plats") k = null;
+  if (estPC()) return allerPC(k || "recettes");
   if (S.bq.ouvert) fermerBanque();
+  if (k === "astuces" && S.sect !== k) sectAvant = S.sect;
   S.sect = k; S.qs = "";
   if (S.onglet !== "recettes") { S.onglet = "recettes"; ecrireLocal("fx-onglet", "recettes"); }
   render(); window.scrollTo(0, 0); $("#main").scrollTop = 0;
+  if (animOK()) $("#main").animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
 }
-function fermerSect() { if (estPC()) return allerPC("recettes"); S.sect = null; render(); window.scrollTo(0, 0); }
-const TITRES_SECT = { luxe: "Recettes de luxe", tester: "À tester", astuces: "Astuces" };
+function fermerSect() { if (estPC()) return allerPC("recettes"); S.sect = S.sect === "astuces" ? sectAvant : null; S.qs = ""; render(); window.scrollTo(0, 0); }
+// Onglet Carnet : le livre + la petite icône de la section
+function majIcCarnet() {
+  const k = S.sect || "plats", p = $("#ic-carnet"); if (!p) return;
+  p.dataset.teinte = teinteSect(k);
+  if (p.dataset.s !== k) { p.dataset.s = k; p.innerHTML = icone(SECTS[k][1]); p.parentElement.parentElement.setAttribute("aria-label", "Carnet : " + SECTS[k][0]); }
+}
+// Réglages › Couleurs des sections (synchronisé, comme l'ordre des catégories)
+function ouvrirCouleursSect() {
+  $("#modal").innerHTML = `<div class="voile" data-act="fermer-fond"><div class="fiche" role="dialog" aria-label="Couleurs des sections">
+    <button class="retour" data-act="reglages">‹ Réglages</button>
+    <h2 class="titre-r">Couleurs des sections</h2>
+    <div class="cs-l">${Object.entries(SECTS).map(([k, [nom, ic]]) => `<div class="cs" data-teinte="${teinteSect(k)}"><i>${icone(ic)}</i><span>${nom}</span><div role="group" aria-label="${nom}">${COULEURS_SECT.map(([c, n]) => `<button data-act="sect-couleur" data-v="${k}:${c}" data-teinte="${c}" class="${teinteSect(k) === c ? "on" : ""}" aria-label="${n}" aria-pressed="${teinteSect(k) === c}"></button>`).join("")}</div></div>`).join("")}</div>
+    <button class="btn" data-act="sect-couleur" data-v="" style="align-self:flex-start">${icone("refresh")}Couleurs d'origine</button>
+  </div></div>`;
+}
+function changerCouleurSect(v) {
+  const [k, c] = v.split(":");
+  // valeurs explicites partout : en « merge », Firestore ne retirerait pas une clé absente
+  S.prefs.sectC = Object.fromEntries(Object.keys(SECTS).map(s => [s, !v ? SECTS[s][2] : s === k ? c : teinteSect(s)]));
+  sauverPrefs(); vibrer("pas"); render(); sansAnim(ouvrirCouleursSect);
+}
+const ligneSect = (r, sous) => `<button class="ligne" data-fiche="${esc(r.id)}">${dishImg(r, 28)}<span class="nm">${esc(r.nom)}${sous ? `<small>${esc(sous)}</small>` : ""}</span>
+  <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}${r.prep ? icone("box", "lb") : ""}${r.date ? icone("glass", "inv") : ""}</span></button>`;
+// Filtres de Cocktails : avec / sans alcool, puis les alcools de base présents
+const avecAlcool = r => !sansAlcool(r) && !!(r.alcool || r.alcoolBase);
+const passeCk = r => { const f = S.ck; return (!f.alcool || (f.alcool === "sans" ? sansAlcool(r) : avecAlcool(r))) && (!f.base || norm(r.alcoolBase) === norm(f.base)); };
+function htmlFiltresCk() {
+  const l = S.recettes.filter(r => sectionDe(r) === "cocktails"), f = S.ck, bases = [...new Map(l.filter(r => r.alcoolBase).map(r => [norm(r.alcoolBase), r.alcoolBase])).values()].sort((a, b) => a.localeCompare(b, "fr"));
+  if (f.base && !bases.some(b => norm(b) === norm(f.base))) f.base = "";
+  const b = (k, v, t) => `<button class="chip ${f[k] === v ? "on" : ""}" data-act="ck-filtre" data-k="${k}" data-v="${esc(v)}" aria-pressed="${f[k] === v}">${esc(t)}</button>`;
+  return !l.length ? "" : b("alcool", "avec", "Avec alcool") + b("alcool", "sans", "Sans alcool") + (bases.length && f.alcool !== "sans" ? `<span class="barre-sep"></span>` + bases.map(x => b("base", x, x)).join("") : "");
+}
+function filtrerCk(k, v) {
+  S.ck[k] = S.ck[k] === v ? "" : v; if (k === "alcool" && v === "sans") S.ck.base = "";
+  vibrer("pas"); const x = $("#ck-f") ? $("#ck-f").scrollLeft : 0; majSect(); if ($("#ck-f")) $("#ck-f").scrollLeft = x;
+}
 function renderSect() {
   if (estPC() && S.sect !== "astuces") return listePC();
   const ast = S.sect === "astuces";
-  const plus = { luxe: ["nouvelle-luxe", "Ajouter une recette de luxe"], tester: ["test-nouveau", "Ajouter une recette à tester"], astuces: ["ast-nouveau", "Ajouter une astuce"] }[S.sect];
+  const plus = { desserts: ["nouvelle-sect", "Ajouter un dessert"], cocktails: ["nouvelle-sect", "Ajouter un cocktail"], luxe: ["nouvelle-luxe", "Ajouter une recette de luxe"], tester: ["test-nouveau", "Ajouter une recette à tester"], astuces: ["ast-nouveau", "Ajouter une astuce"] }[S.sect];
   const cherche = `<label class="cherche">${icone("search")}<input id="q-sect" type="search" placeholder="Chercher…" value="${esc(S.qs)}" autocomplete="off" enterkeyhint="search"></label>`;
   $("#main").innerHTML = (estPC()
-    ? `<div class="pc-tete"><h1>${TITRES_SECT[S.sect]}</h1>${cherche}<span class="sp"></span><button class="btn pri" data-act="${plus[0]}">${icone("plus")}Ajouter</button></div>`
-    : `<div class="srow">${cherche}<button class="fab" data-act="${plus[0]}" aria-label="${plus[1]}">${icone("plus")}</button></div>`) + (ast ? `<div class="ast-f" id="ast-f"></div>` : "") + `<div id="liste" class="l-${S.sect}"></div>`;
+    ? `<div class="pc-tete"><h1>${SECTS[S.sect][0]}</h1>${cherche}<span class="sp"></span><button class="btn pri" data-act="${plus[0]}">${icone("plus")}Ajouter</button></div>`
+    : `<div class="srow">${cherche}<button class="fab" data-act="${plus[0]}" aria-label="${plus[1]}">${icone("plus")}</button></div>`) + (ast ? `<div class="ast-f" id="ast-f"></div>` : S.sect === "cocktails" ? `<div class="defile" id="ck-f"></div>` : "") + `<div id="liste" class="l-${S.sect}"></div>`;
   majSect();
 }
 function majSect() {
   if (estPC() && S.sect !== "astuces") return listePC();
   const q = norm(S.qs.trim()), el = $("#liste"); if (!el) return;
-  if (S.sect === "luxe") {
+  if (S.sect === "desserts" || S.sect === "cocktails") {
+    const ck = S.sect === "cocktails"; if (ck) $("#ck-f").innerHTML = htmlFiltresCk();
+    const tous = S.recettes.filter(r => sectionDe(r) === S.sect), l = tous.filter(r => (!ck || passeCk(r)) && (!q || norm([r.nom, r.famille, r.alcoolBase, ingsSeuls(r).join(" ")].join(" ")).includes(q))).sort(parNom);
+    el.className = `l-${S.sect} v-${vueListe()}`;
+    el.innerHTML = l.length ? `<div class="grp-l">${l.map(r => ligneSect(r, ck ? [r.alcoolBase || r.alcool, r.methode, r.verre].filter(Boolean).join(" · ") : "")).join("")}</div>`
+      : `<div class="vide">${tous.length ? "Aucune recette ne correspond." : ck ? "Aucun cocktail." : "Aucun dessert."}</div>`;
+  } else if (S.sect === "luxe") {
     el.innerHTML = S.recettes.filter(r => r.luxe && (!q || norm([r.nom, r.famille, ingsSeuls(r).join(" ")].join(" ")).includes(q))).sort(parNom).map(r =>
       `<button class="vit" data-fiche="${esc(r.id)}">${dishImg(r, 48)}<span class="txt"><b>${esc(r.nom)}</b><span>${esc([r.categorie, r.temps ? NIVEAUX.temps[r.temps - 1] : ""].filter(Boolean).join(" · "))}</span></span>
         <span class="ri">${r.favori ? icone("star", "fav") : ""}${r.vege ? icone("leaf", "acc") : ""}</span></button>`).join("")
@@ -4367,7 +4446,7 @@ document.addEventListener("paste", e => {
   const im = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith("image/"));
   if (!im.length || atelierOuvert()) return;
   if ($("#modal [data-test-form], #modal [data-ast-form]")) { e.preventDefault(); ajouterPhotosTest(im); }
-  else if (S.sect === "tester" && !$("#modal").innerHTML && !S.bq.ouvert) { e.preventDefault(); editerTest({}, im); }
+  else if (S.sect === "tester" && (estPC() || S.onglet === "recettes") && !$("#modal").innerHTML && !S.bq.ouvert) { e.preventDefault(); editerTest({}, im); }
 });
 
 // --- Partager › Foodix (Android) : sw.js range l'envoi dans le cache « foodix-partage », puis ouvre ./?partage=1 ---
@@ -4815,8 +4894,9 @@ function ouvrirReglages() {
     avant: uid ? [
       { titre: "Recettes", lignes: [
         { nom: "Ordre des catégories", ouvrir: ouvrirOrdreCats },
+        { nom: "Couleurs des sections", ouvrir: ouvrirCouleursSect },
         { nom: "Rayons", ouvrir: () => { rayDepuis = true; ouvrirRayons(); } },
-        { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: ouvrirLivres },
+        { nom: "Mes livres", valeur: () => livres().length || "", ouvrir: () => { livresDirect = false; ouvrirLivres(); } },
         { nom: "Compléter mes recettes", valeur: aCompleter, ouvrir: ouvrirCompleter },
         ...(aVerifier().length ? [{ nom: "À vérifier", valeur: () => aVerifier().length, ouvrir: () => ouvrirVerif() }] : []),
         ...(listeIc().length ? [{ nom: "Icônes à vérifier", valeur: () => listeIc().length, ouvrir: ouvrirIcv }] : [])
@@ -4834,7 +4914,7 @@ function ouvrirReglages() {
     ] : [],
     affichage: [
       estPC() ? null : { nom: "Recettes", choix: [["lignes", "Lignes"], ["blocs", "Blocs"], ["deux", "2 colonnes"]], lire: vueListe,
-        changer: v => { ecrireLocal("fx-liste", v); if (S.onglet === "recettes" && !S.sect && $("#liste")) majListe(); } },
+        changer: v => { ecrireLocal("fx-liste", v); if (S.onglet === "recettes" && $("#liste")) majListe(); } },
       { nom: "Menu", choix: [["mots", "Mots"], ["symboles", "Symboles"]], lire: () => lireLocal("fx-menu-mots", "mots"),
         changer: v => { ecrireLocal("fx-menu-mots", v); if (S.onglet === "menu") renderMenu(); } },
       { nom: "Icônes", valeur: () => styleIcones() === "perso" ? "Perso" : "Foodix", ouvrir: ouvrirIcones },
@@ -4923,7 +5003,7 @@ const COLONNES_BANQUE = [["nom", "Nom", 24], ["type", "Type", 11], ["rayon", "Ra
 const COLONNES_VARS = [["ing", "Ingrédient", 24], ["n", "Variante", 26], ["e", "Écrit dans les recettes", 28], ["a", "Avis", 10, "c"], ["t", "Note", 70]];
 const COLONNES_RAYONS = [["type", "Type", 18], ["nom", "Rayon", 34], ["sous", "Sous-catégories", 90], ["id", "ID", 16]];
 // Largeurs resserrées des colonnes Recettes dans l'Excel (les autres : celles de COLONNES)
-const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, luxe: 6, prix: 5, difficulte: 9, temps: 8, maitrise: 11, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, averif: 26, id: 28 };
+const LARG_XL = { nom: 30, famille: 12, variante: 12, categorie: 14, saison: 8, origine: 11, preparation: 11, vege: 6, favori: 7, prep: 9, date: 8, luxe: 6, prix: 5, difficulte: 9, temps: 8, maitrise: 11, alcool: 12, alcoolBase: 14, verre: 11, methode: 10, portions: 8, ingredients: 90, suggeres: 10, source: 24, page: 7, lien: 24, notes: 40, etapes: 60, averif: 26, id: 28 };
 const CENTRE_XL = new Set(["vege", "favori", "prep", "date", "luxe", "prix", "portions", "suggeres", "page"]);
 const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
@@ -5466,9 +5546,8 @@ function changerOnglet(tab, depuisX = 0) {
   if (estPC()) return allerPC(tab === "recettes" ? tab : "menu");
   const avant = S.onglet;
   if (!S.pret) { S.onglet = tab; ecrireLocal("fx-onglet", tab); return; }
-  if (tab === avant && S.sect) return fermerSect();
+  if (tab === avant && tab === "recettes") return $("#bulles") ? fermerBulles() : ouvrirBulles();
   if (tab === avant) { window.scrollTo({ top: 0, behavior: animOK() ? "smooth" : "auto" }); return; }
-  S.sect = null;
   S.onglet = tab; ecrireLocal("fx-onglet", tab);
   vibrer("pas");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
@@ -5778,7 +5857,9 @@ document.addEventListener("click", e => {
   const va = t.closest && t.closest("[data-va]");
   if (va) return ouvrirVariete(+va.dataset.va);
   if ($("#menu-tri") && !t.closest("#menu-tri") && !t.closest("[data-act='trier']")) fermerTri();
-  // le petit menu de l'appui long se ferme au clic suivant (après avoir fait ce qu'on a touché dedans)
+  // Bulles de Carnet : tout clic les ferme ; à côté, il ne fait rien d'autre. Sur l'onglet Carnet, changerOnglet s'en charge
+  if ($("#bulles") && !t.closest("#tabs button")) { fermerBulles(); if (!t.closest("#bulles button")) return; }
+  // le petit menu ⋯ se ferme au clic suivant (après avoir fait ce qu'on a touché dedans)
   const ml = $("#menu-long"); if (ml) setTimeout(() => ml.remove(), 0);
   if ($("#var-menu") && !$("#var-menu").hidden && !t.closest("#var-menu") && !t.closest("[data-act='var-menu']")) $("#var-menu").hidden = true;
   if (clicLd(t)) return;
@@ -5961,7 +6042,11 @@ document.addEventListener("click", e => {
     case "etape-ic-choix": choisirIcEtape(el); break;
     case "nouvelle": nouvelle(); break;
     case "nouvelle-luxe": nouvelleLuxe(); break;
+    case "nouvelle-sect": nouvelleSect(S.sect); break;
     case "sect": ouvrirSect(el.dataset.v); break;
+    case "sect-couleur": changerCouleurSect(el.dataset.v); break;
+    case "ck-filtre": filtrerCk(el.dataset.k, el.dataset.v); break;
+    case "livres": livresDirect = true; ouvrirLivres(); break;
     case "sect-retour": fermerSect(); break;
     case "test-nouveau": editerTest(); break;
     case "test-modifier": { const x = testOuvert(); if (x) editerTest(x); break; }
@@ -6104,18 +6189,40 @@ appuiLong(".barre-r [data-bascule]", el => {
 });
 appuiLong(".bq-t[data-bq-ouvrir]", commanderBanque);
 appuiLong(".et[data-etape]", cocherEtape);
-// Appui long sur l'onglet Recettes : Luxe, À tester et Astuces (+ ajout rapide), Ingrédients (la banque), Nouvelle recette
-appuiLong('#tabs button[data-tab="recettes"]', el => {
-  const b = el.getBoundingClientRect(), m = document.createElement("div");
-  m.id = "menu-long"; m.className = "menu-tri menu-long";
-  m.innerHTML = `<button data-act="sect" data-v="luxe">${icone("couronne")}<span>Recettes de luxe</span></button>
-    <div class="ml-r"><button data-act="sect" data-v="tester">${icone("fiole")}<span>À tester</span></button><button class="ml-plus" data-act="test-nouveau" aria-label="Ajouter une recette à tester">${icone("plus")}</button></div>
-    <div class="ml-r"><button data-act="sect" data-v="astuces">${icone("ampoule")}<span>Astuces</span></button><button class="ml-plus" data-act="ast-nouveau" aria-label="Ajouter une astuce">${icone("plus")}</button></div>
-    <button data-act="banque">${icone("carrot")}<span>Ingrédients</span></button><button data-act="nouvelle">${icone("plus")}<span>Nouvelle recette</span></button>`;
-  document.body.appendChild(m);
-  m.style.left = Math.min(Math.max(b.left + b.width / 2 - m.offsetWidth / 2, 8), innerWidth - m.offsetWidth - 8) + "px";
-  m.style.top = (b.top - m.offsetHeight - 8) + "px";
-});
+/* ---------- Bulles de Carnet (téléphone, 2.1.0) ----------
+   Toucher l'onglet déjà ouvert (géré par changerOnglet), ou appuyer (220 ms) / glisser jusqu'à une bulle et relâcher. */
+const POS_BULLES = { plats: [11, 84], desserts: [30.5, 116], cocktails: [50, 128], luxe: [69.5, 116], tester: [89, 84] };   // % de large, px du bas
+function ouvrirBulles() {
+  if ($("#bulles") || estPC() || !S.pret) return;
+  const d = document.createElement("div"), actif = S.sect || "plats", w = Math.min(innerWidth, 640);
+  d.id = "bulles";
+  d.innerHTML = `<div class="bu-li">${[["banque", "", "carrot", "Ingrédients"], ["livres", "", "livres", "Livres"], ["sect", "astuces", "ampoule", "Astuces"]].map(([a, v, ic, t]) =>
+      `<button data-act="${a}" data-v="${v}" ${v ? `data-teinte="${teinteSect(v)}"` : ""} class="${v && v === actif ? "on" : ""}">${icone(ic)}<span>${t}</span></button>`).join("")}</div>`
+    + Object.entries(POS_BULLES).map(([k, [x, y]], i) => `<button class="bu ${k === actif ? "on" : ""}" data-act="sect" data-v="${k}" data-teinte="${teinteSect(k)}" style="left:${x}%;--y:${y}px;--dx:${Math.round((50 - x) / 100 * w)}px;--dy:${y - 10}px;animation-delay:${i * 22}ms"><i>${icone(SECTS[k][1])}</i><span>${SECTS[k][0]}</span></button>`).join("")
+    + `<button class="bu-pl" data-act="test-nouveau" data-teinte="${teinteSect("tester")}" aria-label="Ajouter une recette à tester"><i>${icone("plus")}</i></button>`;
+  $("#tabs").before(d);   // sous les onglets : ils restent visibles et touchables
+  vibrer("pas");
+}
+function fermerBulles() { const d = $("#bulles"); if (d) d.remove(); }
+{
+  let g = null;   // doigt posé sur l'onglet Carnet
+  const tab = '#tabs button[data-tab="recettes"]';
+  const glisser = () => { clearTimeout(g.t); g.long = true; g.el.dataset.long = "1"; ouvrirBulles(); };
+  const fin = () => { const x = g; g = null; if (x) { clearTimeout(x.t); setTimeout(() => delete x.el.dataset.long, 60); } return x; };   // data-long : le clic qui suit ne compte pas
+  document.addEventListener("pointerdown", e => {
+    const el = e.target.closest && e.target.closest(tab); if (!el || e.button || estPC()) return;
+    fin(); g = { el, x: e.clientX, y: e.clientY, long: false }; g.t = setTimeout(() => g && glisser(), 220);
+  });
+  document.addEventListener("pointermove", e => {
+    if (!g) return;
+    if (!g.long) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 14) return; glisser(); }
+    const c = document.elementFromPoint(e.clientX, e.clientY), v = c && c.closest("#bulles button");
+    document.querySelectorAll("#bulles button").forEach(b => { if (b.classList.contains("vise") !== (b === v)) { b.classList.toggle("vise", b === v); if (b === v) vibrer("pas"); } });
+  });
+  document.addEventListener("pointerup", () => { const x = fin(), v = x && x.long && $("#bulles .vise"); if (v) v.click(); });
+  document.addEventListener("pointercancel", fin);
+  document.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest(tab + ", #bulles")) e.preventDefault(); });
+}
 // Formulaire sur téléphone : pendant qu'on tape, le pied (Annuler / Enregistrer) laisse sa place au clavier
 const tactile = matchMedia("(pointer: coarse)");
 const champFo = el => el && el.matches && el.matches(".fo-corps input, .fo-corps textarea");
@@ -6172,7 +6279,7 @@ const RESERVE = 3;
 if (window.GardeFiche) GardeFiche.notesParAppli = true;   // l'écran Notes est fermé par fermerDessus()
 let pile = (history.state && history.state.fx) || 0, ignorerPop = false, retourFormT = 0;
 const magOuvert = () => !estPC() && S.onglet === "courses" && enMagasin();   // Retour ramène de En magasin à Préparer
-const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $("#icv-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#ic-pop") || $("#vue-photo") || S.bulle || ouvertPC() || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
+const quelqueChoseOuvert = () => !!($("#modal").innerHTML || S.bq.ouvert || $("#cp-ecran") || $("#icv-ecran") || $(".ni-ecran, .rc-ecran") || $("#menu-tri") || $("#menu-long") || $("#bulles") || $("#ic-pop") || $("#vue-photo") || S.bulle || ouvertPC() || magOuvert() || (S.sect && (estPC() || S.onglet === "recettes")) || atelierOuvert());
 function majGardeRetour() {
   if (ignorerPop) return;
   const ouvert = quelqueChoseOuvert(), touche = !navigator.userActivation || navigator.userActivation.isActive;
@@ -6188,6 +6295,7 @@ function fermerDessus() {
   if ($("#menu-tri")) return fermerTri();
   if (S.bulle) return fermerBulle();
   if ($("#menu-long")) return $("#menu-long").remove();
+  if ($("#bulles")) return fermerBulles();
   const petit = ["#menu3", "#var-menu"].map(s => $(s)).find(m => m && !m.hidden);
   if (petit) { petit.hidden = true; return; }
   if (ldOuvert) return fermerLd();
@@ -6260,7 +6368,8 @@ if (MODE_DEMO) window.foodixTest = { S, lireTests, fusionTests, lireAstuces, fus
 // Pour pc.js (import circulaire : il ne lit ces noms que dans ses fonctions)
 export { S, $, esc, icone, lireLocal, ecrireLocal, estPC, toast, vibrer, recette, courantes, testDe, titreTest, parNom, deSaison, estBase, estSection, ingsSeuls,
   FAMILLES_F, NIV_F, NIVEAUX, TRIS, ETIQUETTES, ordreCategories, valeursDe, ecrireRecettes, nouveauRepas, repasListe, demanderBases, listeEnCours, ecrireMenu, enleverRepas,
-  render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, vierge, enregistrer,
+  render, renderMenu, renderCourses, renderSect, fermer, fermerBulle, formModifie, testModifie, fermerBanque, ouvrirBanque, ouvrirFiche, ouvrirTest, testAuMenu, adopterTest, editerTest, ouvrirFormulaire, nouvelle, nouvelleLuxe, nouvelleSect, vierge, enregistrer,
+  SECTS, sectionDe, nomCat, teinteSect, estCocktail, passeCk, htmlFiltresCk, htmlFoCk, majFoCk, TAGS_CK, TEINTES,
   listeEtapes, etapesDe, ligneSource, assemblable, platDansListe, imgIng, ldTag, htmlSousTitre, imgForm, livres, recettesDuLivre, atelierOuvert, sansOpt, btnVerif };
 
 initPC(lireFormulaire);
