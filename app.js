@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.1.3";
+const VERSION = "2.1.4";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés

@@ -1,5 +1,8 @@
 # Foodix — journal des nouveautés
 
+## 2.1.4 — 2026-12-26
+- Corrigé : l’appli ne s’ouvrait plus sans réseau après la mise à jour d’une autre appli. Chacune ne supprime plus que ses propres anciennes copies.
+
 ## 2.1.3 — 2026-12-26
 - Icônes à vérifier : un clic suffit. Coche = la nouvelle, croix = l'ancienne (ou la tienne). Sur PC, les boutons apparaissent au passage de la souris ; sur téléphone, ils sont sous chaque icône.
 - Drapeau : met l'icône de côté, dans son propre onglet. « Valider » un rayon n'y touche pas.

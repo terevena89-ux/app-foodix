@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "foodix-v2.1.3";
+const CACHE = "foodix-v2.1.4";
 // Bibliothèques à version fixe (Firebase, ExcelJS, polices) : cache à part, jamais effacé par une mise à jour.
 // Avant 1.2.0 elles partaient avec l'ancien cache : sans réseau juste après une mise à jour, l'appli ne s'ouvrait plus.
 const LIBS = "foodix-libs";
@@ -47,7 +47,8 @@ async function rangerLibs() {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(noms => Promise.all(noms.filter(n => n !== CACHE && n !== LIBS && n !== PARTAGE).map(n => caches.delete(n))))
+      // Caches shared by all my apps (same github.io origin): only delete our own prefix, else the others die offline
+      .then(noms => Promise.all(noms.filter(n => n.startsWith("foodix-") && n !== CACHE && n !== LIBS && n !== PARTAGE).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
