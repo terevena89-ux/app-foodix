@@ -26,7 +26,7 @@ import { initPC, changerCadre, renderPC, renderCote, majCadre, allerPC, listePC,
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "2.1.1";
+const VERSION = "2.1.2";
 const NOM_APPLI = "app-foodix"; // dossier dans Firestore et début du nom des fichiers Excel
 
 // Les échelles de 1 à 3 et leurs libellés
@@ -5061,20 +5061,22 @@ const HAUTEUR_XL = 21;  // points : toutes les lignes pareilles, image comprise
 
 // Dessin (balise <img> de ingImg / dishImg) -> PNG 32 px aux pixels nets, pour l'Excel (qui lisse les petites images)
 const pngCache = new Map();
+// Pixels bruts : une balise <img> applique le profil de couleurs de l'écran aux textures (gAMA/sRGB), l'export différait d'un appareil à l'autre
+async function toile32(src) {
+  let im = null;
+  try {
+    const o = Uint8Array.from(atob(src.slice(src.indexOf(",") + 1)), c => c.charCodeAt(0));   // pas de fetch(data:) : bloqué par la CSP
+    im = await createImageBitmap(new Blob([o], { type: src.slice(5, src.indexOf(";")) }), { colorSpaceConversion: "none" });
+  } catch (e) { im = await new Promise(ok => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => ok(null); x.src = src; }); }
+  if (!im) return null;
+  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const x = c.getContext("2d", { willReadFrequently: true }); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, 32, 32);
+  return c;
+}
 function pngDe(balise) {
   const src = (balise.match(/src="([^"]+)"/) || [])[1];
   if (!src) return Promise.resolve("");
-  if (!pngCache.has(src)) pngCache.set(src, new Promise(ok => {
-    const im = new Image();
-    im.onload = () => {
-      const cv = document.createElement("canvas"); cv.width = cv.height = 32;
-      const cx = cv.getContext("2d"); cx.imageSmoothingEnabled = false;
-      cx.drawImage(im, 0, 0, 32, 32);
-      ok(cv.toDataURL("image/png"));
-    };
-    im.onerror = () => ok("");
-    im.src = src;
-  }));
+  if (!pngCache.has(src)) pngCache.set(src, toile32(src).then(c => c ? c.toDataURL("image/png") : ""));
   return pngCache.get(src);
 }
 // Lignes groupées : [{ _titre }, lignes du groupe…, { _titre }, …]
@@ -5460,35 +5462,52 @@ function fusion(lignes, simuler, mode = "fusion") {
 // Images de l'onglet Ingrédients / Produits ménagers -> icône (texture « mc ») de l'article.
 // Comparées pixel à pixel en 32 px : une image déjà dans les textures reprend son nom ; une image identique
 // au dessin que l'appli ferait de toute façon ne force rien ; une nouvelle devient la texture « xl_<clé> ».
-const signature = src => new Promise(ok => {
-  const im = new Image();
-  im.onload = () => {
-    const c = document.createElement("canvas"); c.width = c.height = 32;
-    const x = c.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, 32, 32);
-    const d = new Uint32Array(x.getImageData(0, 0, 32, 32).data.buffer);
-    let h = 2166136261; for (const v of d) h = Math.imul(h ^ v, 16777619);
-    ok({ h: h >>> 0, url: c.toDataURL("image/png") });
-  };
-  im.onerror = () => ok(null);
-  im.src = src;
-});
+async function signature(src) {
+  const c = src && await toile32(src); if (!c) return null;
+  const px = c.getContext("2d").getImageData(0, 0, 32, 32).data;
+  let h = 2166136261, f = 2166136261;
+  for (const v of new Uint32Array(px.buffer)) { h = Math.imul(h ^ v, 16777619); f = Math.imul(f ^ (v >>> 24), 16777619); }
+  return { h: h >>> 0, forme: f >>> 0, px, url: () => c.toDataURL("image/png") };   // forme : transparence seule, jamais touchée par le profil de couleurs
+}
+// Écart moyen de couleur (0-255) entre deux images de même forme
+function ecartCouleur(a, b) {
+  if (!a || !b || a.forme !== b.forme) return Infinity;
+  let n = 0, s = 0;
+  for (let i = 0; i < a.px.length; i += 4) if (a.px[i + 3]) { n += 3; s += Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]); }
+  return n ? s / n : 0;
+}
+const ECART_MAX = 28;   // exports d'avant 2.1.2 : jusqu'à 25 mesuré (fromages) sur un écran à couleurs étendues
 async function imagesVersTextures(bq) {
   const avecImg = bq.filter(l => l.img);
   if (!avecImg.length) return;
-  const parSig = new Map();
-  await Promise.all(Object.entries(MC.tex).map(async ([k, v]) => { const s = await signature(v); if (s && !parSig.has(s.h)) parSig.set(s.h, k); }));
+  const parSig = new Map(), parForme = new Map();
+  await Promise.all(Object.entries(MC.tex).map(async ([k, v]) => {
+    const s = await signature(v); if (!s) return;
+    if (!parSig.has(s.h)) parSig.set(s.h, k);
+    if (!parForme.has(s.forme)) parForme.set(s.forme, []);
+    parForme.get(s.forme).push([k, s]);
+  }));
   for (const l of avecImg) {
     const s = await signature(l.img); delete l.img;
     if (!s) continue;
-    const b = entreeDe(cleBrute(l.nom));
-    // Même image qu'aujourd'hui : rien à changer (sinon un réimport figeait les icônes automatiques comme des choix)
-    const vu = await signature(await pngDe(ingImg(l.nom, 32, l.icone || (b && b.icone), b && b.mc, l.menage ?? (b && b.menage))));
-    if (vu && vu.h === s.h) { if (b && b.mc) l.mc = b.mc; continue; }
+    const b = entreeDe(cleBrute(l.nom)), ic = l.icone || (b && b.icone), men = l.menage ?? (b && b.menage);
+    const dessin = mc => ingImg(l.nom, 32, ic, mc, men), garder = () => { if (b && b.mc) l.mc = b.mc; };
+    // Même image qu'aujourd'hui, dans un style ou l'autre : rien à changer (sinon un réimport figeait les icônes automatiques comme des choix)
+    const vus = [];
+    for (const src of new Set([dessin(b && b.mc), avecMC(() => dessin(b && b.mc))])) vus.push(await signature(await pngDe(src)));
+    if (vus.some(v => v && v.h === s.h)) { garder(); continue; }
     if (parSig.has(s.h)) { l.mc = parSig.get(s.h); continue; }
-    const auto = await signature(await pngDe(ingImg(l.nom, 32, l.icone || (b && b.icone), "", l.menage ?? (b && b.menage))));
-    if (auto && auto.h === s.h) continue;  // dessin Foodix (export fait en style Foodix) : rien à figer
+    let deja = false;   // icône automatique ou dessin Foodix (export fait en style Foodix, ou avant l'arrivée d'une texture) : rien à figer
+    for (const src of new Set([dessin(""), dessin("-")])) { const v = await signature(await pngDe(src)); if (v && v.h === s.h) deja = true; }
+    if (deja) continue;
+    // Couleurs décalées : la plus proche de même forme ; à peu près à égalité, celle d'aujourd'hui gagne
+    let pres = "", e = Infinity;
+    (parForme.get(s.forme) || []).forEach(([k, t]) => { const x = ecartCouleur(s, t); if (x < e) { e = x; pres = k; } });
+    const ici = Math.min(...vus.map(v => ecartCouleur(s, v)));
+    if (ici <= ECART_MAX && ici <= e + 1) { garder(); continue; }
+    if (e <= ECART_MAX) { l.mc = pres; continue; }
     l.mc = "xl_" + cleBanque(l.nom).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-    l.tex = s.url;
+    l.tex = s.url();
     parSig.set(s.h, l.mc);
   }
 }

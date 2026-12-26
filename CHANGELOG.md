@@ -1,5 +1,9 @@
 # Foodix — journal des nouveautés
 
+## 2.1.2 — 2026-12-26
+- Import Excel : un fichier exporté sur un autre appareil est reconnu, même si l'écran a un peu changé les couleurs des icônes. Avant, ces icônes devenaient des choix à la main.
+- Export Excel : les icônes ont maintenant les mêmes couleurs sur tous les appareils.
+
 ## 2.1.1 — 2026-12-26
 - Cuisiner : les quantités suivent les portions du Menu.
 - Menu : bouton « Cuisiner » en touchant un plat. Avec un accompagnement, un onglet par recette ; les étapes cochées restent.
